@@ -1,0 +1,19 @@
+{
+  "name": "hal-json-jsx-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit && npm test && tsx src/example.tsx && npm run workflow && npm run deno:check && npm run deno:test",
+    "deno:check": "deno task check",
+    "deno:dev": "deno task dev",
+    "deno:test": "deno task test",
+    "test": "tsx src/hal-jsx.test.tsx",
+    "workflow": "tsx src/workflow.tsx"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.1",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.3"
+  }
+}

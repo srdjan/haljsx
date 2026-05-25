@@ -1,0 +1,15 @@
+{
+  "tasks": {
+    "dev": "deno run --allow-net --allow-env deno/main.ts",
+    "check": "deno check deno/main.ts deno/server_test.ts",
+    "test": "deno test deno/server_test.ts"
+  },
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
+    "jsx": "react",
+    "jsxFactory": "hal",
+    "jsxFragmentFactory": "Fragment",
+    "noUncheckedIndexedAccess": true,
+    "strict": true
+  }
+}

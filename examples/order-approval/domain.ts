@@ -1,3 +1,4 @@
+import type { Href, Rel, TemplatedHref } from "../../src/hal/mod.ts";
 import type { TransitionName } from "./state-graph.ts";
 
 export type OrderState =
@@ -13,6 +14,10 @@ export type OrderState =
 export type StateTag = OrderState["tag"];
 export type { TransitionName };
 
+export type WorkflowRel<Name extends string = TransitionName> = Rel<
+  `workflow:${Name}`
+>;
+
 export type OrderApproval = {
   readonly id: string;
   readonly total: number;
@@ -27,10 +32,18 @@ export type TransitionCommand = {
 };
 
 export type Transition = {
-  readonly rel: string;
-  readonly href: string;
+  readonly rel: WorkflowRel;
+  readonly href: Href<string>;
   readonly method: "POST";
   readonly title: string;
+  readonly targetState: StateTag;
+};
+
+export type CatalogTransition = {
+  readonly name: TransitionName;
+  readonly rel: WorkflowRel;
+  readonly href: TemplatedHref<"id", string>;
+  readonly method: "POST";
   readonly targetState: StateTag;
 };
 

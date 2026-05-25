@@ -1,5 +1,11 @@
 import { assert, assertEquals, assertThrows } from "@std/assert";
-import { Fragment, hal, renderHal, renderHalStrict } from "./hal-jsx.ts";
+import {
+  Fragment,
+  hal,
+  registerLinkExtension,
+  renderHal,
+  renderHalStrict,
+} from "./hal-jsx.ts";
 import type { HalResource } from "./types.ts";
 void hal;
 void Fragment;
@@ -58,6 +64,32 @@ Deno.test("curies is always serialized as an array", () => {
       templated: true,
     },
   ]);
+});
+
+Deno.test("registered link extension prefix enforces required keys at runtime", () => {
+  registerLinkExtension("runtimeNs", ["method", "targetState"]);
+  assertThrows(
+    () =>
+      renderHal(
+        <resource>
+          <link rel="runtimeNs:do" href="/x" />
+        </resource>,
+      ),
+    Error,
+    "missing: method, targetState",
+  );
+});
+
+Deno.test("registered prefix is satisfied when required keys are present", () => {
+  registerLinkExtension("runtimeNs2", ["method"]);
+  const result = renderHal(
+    <resource id="r">
+      <link rel="runtimeNs2:go" href="/x" method="POST" />
+    </resource>,
+  );
+  const link = result._links?.["runtimeNs2:go"];
+  assert(link !== undefined && !Array.isArray(link));
+  assertEquals((link as { method?: string }).method, "POST");
 });
 
 Deno.test("templated href without placeholder throws", () => {

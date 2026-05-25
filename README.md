@@ -41,7 +41,15 @@ provides:
 - `hal` and `Fragment`, the JSX factory and fragment marker.
 - `renderHal(node)` to convert a `<resource>` tree into a HAL JSON document.
 - `renderHalStrict(node)` for opt-in stable array relation values.
-- Types: `HalResource`, `LinkObject`, `JsonValue`, `LinkRel`, etc.
+- `rel`, `href`, `mediaType` smart constructors that return branded values
+  (`Rel<R>`, `Href<H>`, `TemplatedHref<Vars, H>`, `MediaType<M>`).
+- `createTypedLink(prefix)` returns a wrapper component that requires the
+  registered extension props for any rel under `prefix:`.
+- `registerLinkExtension(prefix, requiredKeys)` registers the runtime
+  enforcement that pairs with the type-level `LinkExtensionRegistry`.
+- Types: `HalResource`, `LinkObject`, `JsonValue`, `LinkRel`, brand types above,
+  and the declaration-mergeable registries `LinkExtensionRegistry` and
+  `HalResourceRegistry`.
 
 ### Design
 
@@ -53,11 +61,17 @@ provides:
 - `<embedded rel="...">` wraps child `<resource>` elements into `_embedded`.
 - `<property name="..." value={...}>` adds JSON fields when JSX props are too
   awkward.
+- `<resource $kind="...">` opts a resource into a registered shape from
+  `HalResourceRegistry`. The `$kind` prop is type-only and stripped from
+  rendered output, so domain fields named `kind` render normally.
 - Boundary validation rejects unsupported elements, missing `rel`/`href`,
   non-resource document roots, non-JSON values, duplicate `self` links, and
   `templated` URIs that contain no `{placeholder}`. It also rejects reserved
   `_links` / `_embedded` resource props, blank HAL strings, and children on
   `<link>` / `<property>`.
+- Any link whose rel matches a prefix registered via `registerLinkExtension`
+  must carry the declared required keys, regardless of whether the link is built
+  via `<link>`, `createTypedLink`, or raw `hal()` calls.
 
 ### Minimal use
 
@@ -159,6 +173,7 @@ Routes exposed by `main.ts`:
 │       └── workflow-read-model.ts
 └── src/
     └── hal/
+        ├── brands.ts
         ├── hal-jsx-types.test.tsx
         ├── hal-jsx.test.tsx
         ├── hal-jsx.ts
@@ -174,7 +189,7 @@ Routes exposed by `main.ts`:
 ```sh
 deno task dev        # start the order-approval HTTP server on port 8000
 deno task check      # typecheck every file
-deno task test       # run all 57 tests
+deno task test       # run all 59 tests
 deno task showcase   # print the HAL feature showcase document
 deno task workflow   # print the order-approval workflow document
 deno task verify     # fmt check + lint + check + test + showcase + workflow

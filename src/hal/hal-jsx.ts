@@ -3,17 +3,22 @@ import {
   type EmbeddedNode,
   type EmbeddedValue,
   type HalChild,
+  type HalFunctionComponent,
   type HalNode,
   type HalResource,
   type JsonValue,
+  type LinkExtensionKey,
+  type LinkExtensionSuffix,
   type LinkNode,
   type LinkObject,
   type LinkRelationValue,
   type PropertyNode,
   type ResourceNode,
+  type TypedLinkProps,
 } from "./types.ts";
 
 export type * from "./types.ts";
+export { href, mediaType, rel } from "./brands.ts";
 
 export const Fragment = Symbol("hal.fragment");
 
@@ -29,7 +34,10 @@ export type RenderOptions = {
 };
 
 export function hal(
-  type: string | typeof Fragment,
+  type:
+    | string
+    | typeof Fragment
+    | HalFunctionComponent<Readonly<Record<string, unknown>>>,
   props: Readonly<Record<string, unknown>> | null,
   ...children: readonly HalChild[]
 ): HalNode | readonly HalNode[] {
@@ -37,6 +45,10 @@ export function hal(
 
   if (type === Fragment) {
     return compactChildren;
+  }
+
+  if (typeof type === "function") {
+    return type({ ...(props ?? {}), children: compactChildren });
   }
 
   switch (type) {
@@ -78,6 +90,15 @@ export function renderHalStrict(
   node: HalNode | readonly HalNode[],
 ): HalResource {
   return renderHal(node, { strict: true });
+}
+
+export function createTypedLink<Prefix extends LinkExtensionKey>(
+  _prefix: Prefix,
+): <Suffix extends LinkExtensionSuffix<Prefix>>(
+  props: TypedLinkProps<Prefix, Suffix>,
+) => LinkNode {
+  return (props) =>
+    toLinkNode(props as unknown as Readonly<Record<string, unknown>>);
 }
 
 function renderResource(
@@ -208,11 +229,41 @@ function toLinkNode(props: Readonly<Record<string, unknown>> | null): LinkNode {
   const link = cleanProps(props) as Record<string, JsonValue>;
   delete link.rel;
 
+  assertRegisteredLinkExtensions(rel, link);
+
   return {
     kind: "link",
     rel,
     link: { ...link, href } as LinkObject,
   };
+}
+
+const linkExtensionRequirements = new Map<string, readonly string[]>();
+
+export function registerLinkExtension(
+  prefix: string,
+  requiredKeys: readonly string[],
+): void {
+  linkExtensionRequirements.set(prefix, requiredKeys);
+}
+
+function assertRegisteredLinkExtensions(
+  rel: string,
+  link: Readonly<Record<string, JsonValue>>,
+): void {
+  const prefix = rel.includes(":") ? rel.slice(0, rel.indexOf(":")) : rel;
+  const required = linkExtensionRequirements.get(prefix);
+  if (required === undefined) {
+    return;
+  }
+  const missing = required.filter((key) => link[key] === undefined);
+  if (missing.length > 0) {
+    throw new Error(
+      `link rel '${rel}' is registered under prefix '${prefix}' and requires [${
+        required.join(", ")
+      }]; missing: ${missing.join(", ")}.`,
+    );
+  }
 }
 
 function toEmbeddedNode(
@@ -260,7 +311,10 @@ function cleanResourceProps(
   const output: Record<string, JsonValue> = {};
 
   for (const [name, value] of Object.entries(props ?? {})) {
-    if (name === "children" || name === "key" || value === undefined) {
+    if (
+      name === "children" || name === "key" || name === "$kind" ||
+      value === undefined
+    ) {
       continue;
     }
     if (RESERVED_PROPERTY_NAMES.has(name)) {

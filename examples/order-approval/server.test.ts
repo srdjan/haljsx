@@ -160,7 +160,7 @@ Deno.test("api root renders via JSX engine", async () => {
   const body = await response.json();
   assertEquals(body.service, "hal-json-jsx-prototype");
   assert(body._links.self !== undefined);
-  assert(body._links["workflow:definition"] !== undefined);
+  assert(body._links["describes"] !== undefined);
 });
 
 Deno.test("415 even when Content-Length is 0 but Content-Type is not JSON", async () => {

@@ -274,7 +274,7 @@ function createApiRootResource(): HalResource {
     <resource service="hal-json-jsx-prototype">
       <link rel="self" href="/" />
       <link rel="order:example" href="/orders/ord_123" />
-      <link rel="workflow:definition" href="/workflows/order-approval" />
+      <link rel="describes" href="/workflows/order-approval" />
     </resource>,
   );
 }

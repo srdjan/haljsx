@@ -1,5 +1,27 @@
-import { hal } from "./hal-jsx.ts";
+import { createTypedLink, hal, href, rel } from "./hal-jsx.ts";
 void hal;
+void rel;
+void href;
+void createTypedLink;
+
+declare module "./types.ts" {
+  interface LinkExtensionRegistry {
+    readonly testNs: {
+      readonly suffix: "do" | "undo";
+      readonly props: {
+        readonly tag: "test";
+        readonly required: number;
+      };
+    };
+  }
+  interface HalResourceRegistry {
+    readonly "test-shape": {
+      readonly count: number;
+    };
+  }
+}
+
+const TestLink = createTypedLink("testNs");
 
 <resource id="r">
   <link rel="self" href="/r" />
@@ -31,3 +53,70 @@ void hal;
 
 // @ts-expect-error _embedded is reserved for rendered HAL embedded resources.
 <resource _embedded={{ item: { id: "i1" } }} />;
+
+// Brand: href.of rejects strings that contain '{placeholder}'.
+// @ts-expect-error href.of rejects templated literals.
+href.of("/orders/{id}");
+
+// Brand: href.template rejects strings with no '{placeholder}'.
+// @ts-expect-error href.template requires a '{placeholder}'.
+href.template("/orders");
+
+// Brand: smart constructors accept the right shape.
+const _hrefOk: string = href.of("/orders/123");
+const _tmplOk: string = href.template("/orders/{id}");
+const _relOk: string = rel.curied("workflow", "approve");
+void _hrefOk;
+void _tmplOk;
+void _relOk;
+
+// Registry: workflow link requires method + targetState via typed wrapper.
+TestLink({
+  rel: "testNs:do",
+  href: href.of("/x"),
+  tag: "test",
+  required: 1,
+});
+
+// @ts-expect-error testNs:* requires `tag` and `required`.
+TestLink({
+  rel: "testNs:do",
+  href: href.of("/x"),
+});
+
+TestLink({
+  rel: "testNs:do",
+  href: href.of("/x"),
+  tag: "test",
+  required: 1,
+  // @ts-expect-error testNs link rejects unregistered fields under the strict wrapper.
+  notAllowed: "nope",
+});
+
+// Resource kind registry: `$kind="test-shape"` requires `count`.
+<resource $kind="test-shape" count={3} />;
+
+// @ts-expect-error $kind="test-shape" requires `count`.
+<resource $kind="test-shape" />;
+
+// @ts-expect-error $kind="test-shape" requires count to be a number.
+<resource $kind="test-shape" count="three" />;
+
+// @ts-expect-error unknown resource kinds are rejected.
+<resource $kind="not-registered" />;
+
+// Resource without $kind keeps open behavior, including a domain field named 'kind'.
+<resource id="open" anything={42} kind="pikachu" />;
+
+// Bounded Suffix: typed wrapper rejects unregistered suffixes.
+TestLink({
+  // @ts-expect-error testNs allows only "do" or "undo".
+  rel: "testNs:teleport",
+  href: href.of("/x"),
+  tag: "test",
+  required: 1,
+});
+
+// Brand: href.template rejects empty placeholders.
+// @ts-expect-error href.template requires a non-empty placeholder name.
+href.template("/x/{}");

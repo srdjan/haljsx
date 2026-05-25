@@ -1,11 +1,16 @@
-import type { StateTag, TransitionName } from "./state-graph.ts";
+import type { TransitionName } from "./state-graph.ts";
 
 export type OrderState =
   | { readonly tag: "draft" }
   | { readonly tag: "submitted"; readonly submittedAt: string }
   | { readonly tag: "approved"; readonly approvedAt: string }
-  | { readonly tag: "rejected"; readonly rejectedAt: string; readonly reason: string };
+  | {
+    readonly tag: "rejected";
+    readonly rejectedAt: string;
+    readonly reason: string;
+  };
 
+export type StateTag = OrderState["tag"];
 export type { TransitionName };
 
 export type OrderApproval = {

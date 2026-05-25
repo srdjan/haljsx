@@ -5,7 +5,12 @@ const order = renderHal(
   <resource id="ord_123" status="paid" total={48.5} currency="USD">
     <link rel="self" href="/orders/ord_123" title="Order ord_123" />
     <link rel="collection" href="/orders" />
-    <link rel="curies" name="ea" href="https://example.com/docs/rels/{rel}" templated />
+    <link
+      rel="curies"
+      name="ea"
+      href="https://example.com/docs/rels/{rel}"
+      templated
+    />
     <property
       name="lineItems"
       value={[

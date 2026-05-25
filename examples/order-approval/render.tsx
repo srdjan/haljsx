@@ -3,8 +3,11 @@ void hal;
 import type { HalResource, JsonValue } from "../../src/hal/types.ts";
 import { assertNever } from "../../src/hal/types.ts";
 import type { OrderApproval, OrderState, Transition } from "./domain.ts";
-import { transitionsFor } from "./machine.ts";
-import { orderStateGraph, type StateTag } from "./state-graph.ts";
+import {
+  transitionsFor,
+  workflowStateCatalog,
+  type WorkflowStateEntry,
+} from "./workflow-read-model.ts";
 
 export function createOrderWorkflowResource(order: OrderApproval): HalResource {
   const encodedId = encodeURIComponent(order.id);
@@ -42,37 +45,34 @@ function renderStateCatalog(
   hrefFor: (transition: string) => string,
   templated: boolean,
 ): readonly JSX.Element[] {
-  return (Object.keys(orderStateGraph) as readonly StateTag[]).map((tag) =>
-    renderStateEntry(tag, hrefFor, templated)
+  return workflowStateCatalog(hrefFor).map((entry) =>
+    renderStateEntry(entry, templated)
   );
 }
 
 function renderStateEntry(
-  tag: StateTag,
-  hrefFor: (transition: string) => string,
+  entry: WorkflowStateEntry,
   templated: boolean,
 ): JSX.Element {
-  const entry = orderStateGraph[tag];
-  const transitionEntries = Object.entries(entry.transitions);
   return (
-    <resource name={tag} terminal={entry.terminal}>
-      {transitionEntries.map(([name, def]) =>
+    <resource name={entry.tag} terminal={entry.terminal}>
+      {entry.transitions.map((transition) =>
         templated
           ? (
             <link
-              rel={`workflow:${name}`}
-              href={hrefFor(name)}
+              rel={transition.rel}
+              href={transition.href}
               templated
-              method="POST"
-              targetState={def.to}
+              method={transition.method}
+              targetState={transition.targetState}
             />
           )
           : (
             <link
-              rel={`workflow:${name}`}
-              href={hrefFor(name)}
-              method="POST"
-              targetState={def.to}
+              rel={transition.rel}
+              href={transition.href}
+              method={transition.method}
+              targetState={transition.targetState}
             />
           )
       )}
@@ -106,4 +106,3 @@ function stateData(state: OrderState): JsonValue {
       return assertNever(state, "order state");
   }
 }
-

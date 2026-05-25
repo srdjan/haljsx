@@ -1,6 +1,8 @@
-import { assertEquals } from "jsr:@std/assert@1";
-import type { OrderApproval } from "./domain.ts";
-import { applyTransition, transitionsFor } from "./machine.ts";
+import { assertEquals } from "@std/assert";
+import type { OrderApproval, StateTag, TransitionName } from "./domain.ts";
+import { applyTransition } from "./machine.ts";
+import { orderStateGraph } from "./state-graph.ts";
+import { transitionsFor } from "./workflow-read-model.ts";
 
 const at = "2026-05-25T14:00:00.000Z";
 
@@ -86,7 +88,11 @@ Deno.test("reject with empty-string reason falls back to default", () => {
 });
 
 Deno.test("reject with whitespace-only reason falls back to default", () => {
-  const result = applyTransition(submitted, { name: "reject", at, reason: "   \n\t" });
+  const result = applyTransition(submitted, {
+    name: "reject",
+    at,
+    reason: "   \n\t",
+  });
   if (result.tag === "transitioned" && result.order.state.tag === "rejected") {
     assertEquals(result.order.state.reason, "No reason provided");
   }
@@ -105,10 +111,52 @@ Deno.test("transitionsFor encodes order id in href", () => {
 });
 
 Deno.test("invalid transitions return invalid-transition", () => {
-  assertEquals(applyTransition(draft, { name: "approve", at }).tag, "invalid-transition");
-  assertEquals(applyTransition(draft, { name: "reject", at }).tag, "invalid-transition");
-  assertEquals(applyTransition(submitted, { name: "submit", at }).tag, "invalid-transition");
-  assertEquals(applyTransition(approved, { name: "approve", at }).tag, "invalid-transition");
-  assertEquals(applyTransition(approved, { name: "reject", at }).tag, "invalid-transition");
-  assertEquals(applyTransition(rejected, { name: "submit", at }).tag, "invalid-transition");
+  assertEquals(
+    applyTransition(draft, { name: "approve", at }).tag,
+    "invalid-transition",
+  );
+  assertEquals(
+    applyTransition(draft, { name: "reject", at }).tag,
+    "invalid-transition",
+  );
+  assertEquals(
+    applyTransition(submitted, { name: "submit", at }).tag,
+    "invalid-transition",
+  );
+  assertEquals(
+    applyTransition(approved, { name: "approve", at }).tag,
+    "invalid-transition",
+  );
+  assertEquals(
+    applyTransition(approved, { name: "reject", at }).tag,
+    "invalid-transition",
+  );
+  assertEquals(
+    applyTransition(rejected, { name: "submit", at }).tag,
+    "invalid-transition",
+  );
+});
+
+Deno.test("state graph transitions have matching transition behavior", () => {
+  const examples: Record<StateTag, OrderApproval> = {
+    draft,
+    submitted,
+    approved,
+    rejected,
+  };
+
+  for (
+    const [tag, entry] of Object.entries(orderStateGraph) as readonly [
+      StateTag,
+      (typeof orderStateGraph)[StateTag],
+    ][]
+  ) {
+    for (const name of Object.keys(entry.transitions)) {
+      assertEquals(
+        applyTransition(examples[tag], { name: name as TransitionName, at })
+          .tag,
+        "transitioned",
+      );
+    }
+  }
 });

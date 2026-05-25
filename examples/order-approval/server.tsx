@@ -1,42 +1,36 @@
 import { hal, renderHal } from "../../src/hal/hal-jsx.ts";
-import type { HalResource, JsonObject, JsonValue } from "../../src/hal/types.ts";
-import { assertNever } from "../../src/hal/types.ts";
 import type {
-  TransitionCommand,
-  TransitionName,
-  TransitionResult,
-} from "./domain.ts";
-import { applyTransition } from "./machine.ts";
+  HalResource,
+  JsonObject,
+  JsonValue,
+} from "../../src/hal/types.ts";
+import { assertNever } from "../../src/hal/types.ts";
+import type { TransitionName } from "./domain.ts";
 import {
   createOrderWorkflowResource,
   createWorkflowDefinitionResource,
 } from "./render.tsx";
+import type {
+  OrderWorkflowService,
+  ServiceTransitionResult,
+  TransitionRequest,
+} from "./service.ts";
 import { isTransitionName } from "./state-graph.ts";
-import type { Clock } from "./ports/clock.ts";
-import type { OrderStore } from "./ports/order-store.ts";
 
 void hal;
 
 export type ServerCaps = {
-  readonly store: OrderStore;
-  readonly clock: Clock;
+  readonly service: OrderWorkflowService;
 };
 
 type CommandParseResult =
-  | { readonly tag: "ok"; readonly command: TransitionCommand }
+  | { readonly tag: "ok"; readonly command: Omit<TransitionRequest, "id"> }
   | { readonly tag: "error"; readonly response: Response };
 
-export function createHandler(caps: ServerCaps): (request: Request) => Promise<Response> {
-  const transitionLocks = new Map<string, Promise<unknown>>();
+export type Handler = (request: Request) => Response | Promise<Response>;
 
-  const withOrderLock = <T,>(id: string, fn: () => Promise<T>): Promise<T> => {
-    const prev = transitionLocks.get(id) ?? Promise.resolve();
-    const next = prev.then(fn, fn);
-    transitionLocks.set(id, next.catch(() => undefined));
-    return next;
-  };
-
-  return async (request) => {
+export function createHandler(caps: ServerCaps): Handler {
+  return (request) => {
     const url = new URL(request.url);
     const orderMatch = /^\/orders\/([^/]+)$/.exec(url.pathname);
     const transitionMatch = /^\/orders\/([^/]+)\/([^/]+)$/.exec(url.pathname);
@@ -45,7 +39,9 @@ export function createHandler(caps: ServerCaps): (request: Request) => Promise<R
       return halJson(createApiRootResource());
     }
 
-    if (request.method === "GET" && url.pathname === "/workflows/order-approval") {
+    if (
+      request.method === "GET" && url.pathname === "/workflows/order-approval"
+    ) {
       return halJson(createWorkflowDefinitionResource());
     }
 
@@ -53,34 +49,56 @@ export function createHandler(caps: ServerCaps): (request: Request) => Promise<R
       return getOrder(caps, decodeURIComponent(orderMatch[1]));
     }
 
-    if (transitionMatch?.[1] !== undefined && transitionMatch[2] !== undefined) {
+    if (
+      transitionMatch?.[1] !== undefined && transitionMatch[2] !== undefined
+    ) {
       if (request.method !== "POST") {
-        return problem(405, "Method not allowed", `Transition routes accept POST only (got ${request.method}).`);
+        return problem(
+          405,
+          "Method not allowed",
+          `Transition routes accept POST only (got ${request.method}).`,
+        );
       }
       const transitionName = transitionMatch[2];
       if (!isTransitionName(transitionName)) {
-        return problem(404, "Unknown transition", `'${transitionName}' is not a known workflow transition.`);
+        return problem(
+          404,
+          "Unknown transition",
+          `'${transitionName}' is not a known workflow transition.`,
+        );
       }
       const id = decodeURIComponent(transitionMatch[1]);
-      return withOrderLock(id, () => postTransition(caps, request, id, transitionName));
+      return postTransition(caps, request, id, transitionName);
     }
 
     if (orderMatch?.[1] !== undefined && request.method !== "GET") {
-      return problem(405, "Method not allowed", `Order resource accepts GET only (got ${request.method}).`);
+      return problem(
+        405,
+        "Method not allowed",
+        `Order resource accepts GET only (got ${request.method}).`,
+      );
     }
 
-    return problem(404, "Not found", `No route matches ${request.method} ${url.pathname}.`);
+    return problem(
+      404,
+      "Not found",
+      `No route matches ${request.method} ${url.pathname}.`,
+    );
   };
 }
 
 async function getOrder(caps: ServerCaps, id: string): Promise<Response> {
-  const order = await caps.store.get(id);
+  const result = await caps.service.getOrder(id);
 
-  if (order === null) {
-    return problem(404, "Order not found", `Order ${id} does not exist.`);
+  if (result.tag === "order-not-found") {
+    return problem(
+      404,
+      "Order not found",
+      `Order ${result.id} does not exist.`,
+    );
   }
 
-  return halJson(createOrderWorkflowResource(order));
+  return halJson(createOrderWorkflowResource(result.order));
 }
 
 async function postTransition(
@@ -89,33 +107,32 @@ async function postTransition(
   id: string,
   name: TransitionName,
 ): Promise<Response> {
-  const parsed = await parseTransitionCommand(request, name, caps.clock.nowIso());
+  const parsed = await parseTransitionCommand(request, name);
   if (parsed.tag === "error") {
     return parsed.response;
   }
 
-  const order = await caps.store.get(id);
-  if (order === null) {
-    return problem(404, "Order not found", `Order ${id} does not exist.`);
-  }
-
-  const result = applyTransition(order, parsed.command);
-  if (result.tag === "transitioned") {
-    try {
-      await caps.store.save(result.order);
-    } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : "Unknown persistence error.";
-      return problem(503, "Persistence failure", `Failed to save order ${id}: ${detail}`);
-    }
-  }
-
-  return respondToTransition(result);
+  return respondToTransition(
+    await caps.service.transitionOrder({ id, ...parsed.command }),
+  );
 }
 
-function respondToTransition(result: TransitionResult): Response {
+function respondToTransition(result: ServiceTransitionResult): Response {
   switch (result.tag) {
     case "transitioned":
       return halJson(createOrderWorkflowResource(result.order));
+    case "order-not-found":
+      return problem(
+        404,
+        "Order not found",
+        `Order ${result.id} does not exist.`,
+      );
+    case "persistence-failure":
+      return problem(
+        503,
+        "Persistence failure",
+        `Failed to save order ${result.id}: ${result.detail}`,
+      );
     case "invalid-transition":
       return problem(
         409,
@@ -131,22 +148,27 @@ function respondToTransition(result: TransitionResult): Response {
 async function parseTransitionCommand(
   request: Request,
   name: TransitionName,
-  at: string,
 ): Promise<CommandParseResult> {
   if (name !== "reject") {
-    return { tag: "ok", command: { name, at } };
+    return { tag: "ok", command: { name } };
   }
 
   const contentType = request.headers.get("content-type") ?? "";
   if (contentType.length > 0 && !contentType.includes("application/json")) {
     return {
       tag: "error",
-      response: problem(415, "Unsupported media type", "Reject bodies must be application/json."),
+      response: problem(
+        415,
+        "Unsupported media type",
+        "Reject bodies must be application/json.",
+      ),
     };
   }
 
-  if (request.body === null || isZeroLength(request.headers.get("content-length"))) {
-    return { tag: "ok", command: { name, at } };
+  if (
+    request.body === null || isZeroLength(request.headers.get("content-length"))
+  ) {
+    return { tag: "ok", command: { name } };
   }
 
   let raw: string;
@@ -156,12 +178,16 @@ async function parseTransitionCommand(
     const detail = cause instanceof Error ? cause.message : "Body read failed.";
     return {
       tag: "error",
-      response: problem(400, "Invalid request body", `Failed to read request body: ${detail}`),
+      response: problem(
+        400,
+        "Invalid request body",
+        `Failed to read request body: ${detail}`,
+      ),
     };
   }
 
   if (raw.length === 0) {
-    return { tag: "ok", command: { name, at } };
+    return { tag: "ok", command: { name } };
   }
 
   const body = readJsonBody(raw);
@@ -173,20 +199,33 @@ async function parseTransitionCommand(
   if (rawReason !== undefined && typeof rawReason !== "string") {
     return {
       tag: "error",
-      response: problem(400, "Invalid request body", "Optional reject reason must be a string."),
+      response: problem(
+        400,
+        "Invalid request body",
+        "Optional reject reason must be a string.",
+      ),
     };
   }
   if (typeof rawReason === "string" && rawReason.length > 200) {
     return {
       tag: "error",
-      response: problem(400, "Invalid request body", "Optional reject reason must be up to 200 characters."),
+      response: problem(
+        400,
+        "Invalid request body",
+        "Optional reject reason must be up to 200 characters.",
+      ),
     };
   }
 
   const trimmed = typeof rawReason === "string" ? rawReason.trim() : undefined;
-  const reason = trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
+  const reason = trimmed !== undefined && trimmed.length > 0
+    ? trimmed
+    : undefined;
 
-  return { tag: "ok", command: { name, at, ...(reason === undefined ? {} : { reason }) } };
+  return {
+    tag: "ok",
+    command: { name, ...(reason === undefined ? {} : { reason }) },
+  };
 }
 
 function isZeroLength(headerValue: string | null): boolean {
@@ -203,8 +242,7 @@ function isZeroLength(headerValue: string | null): boolean {
 
 function readJsonBody(raw: string):
   | { readonly tag: "ok"; readonly value: JsonObject }
-  | { readonly tag: "error"; readonly response: Response }
-{
+  | { readonly tag: "error"; readonly response: Response } {
   try {
     const value: unknown = JSON.parse(raw);
     if (isJsonObject(value)) {
@@ -213,12 +251,20 @@ function readJsonBody(raw: string):
 
     return {
       tag: "error",
-      response: problem(400, "Invalid request body", "JSON body must be an object."),
+      response: problem(
+        400,
+        "Invalid request body",
+        "JSON body must be an object.",
+      ),
     };
   } catch {
     return {
       tag: "error",
-      response: problem(400, "Invalid request body", "Request body is not valid JSON."),
+      response: problem(
+        400,
+        "Invalid request body",
+        "Request body is not valid JSON.",
+      ),
     };
   }
 }
@@ -237,7 +283,12 @@ function halJson(resource: HalResource, status = 200): Response {
   return json(resource, status, "application/hal+json");
 }
 
-function problem(status: number, title: string, detail: string, extra: JsonObject = {}): Response {
+function problem(
+  status: number,
+  title: string,
+  detail: string,
+  extra: JsonObject = {},
+): Response {
   return json(
     {
       type: "about:blank",

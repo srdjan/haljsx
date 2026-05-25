@@ -36,6 +36,10 @@ export type CustomRel = `${string}:${string}`;
 
 export type LinkRel = KnownRel | CustomRel | (string & Record<never, never>);
 
+export type LinkExtensionProps = {
+  readonly [key: string]: JsonValue | undefined;
+};
+
 export type StandardResourceProps = {
   readonly id?: string;
   readonly name?: string;
@@ -44,15 +48,39 @@ export type StandardResourceProps = {
 
 export type ResourceProps =
   & StandardResourceProps
-  & { readonly [key: string]: JsonValue | undefined };
+  & {
+    readonly _links?: never;
+    readonly _embedded?: never;
+    readonly [key: string]: JsonValue | undefined;
+  };
 
-export type LinkProps = LinkObject & { readonly rel: LinkRel };
-export type EmbeddedProps = { readonly rel: string; readonly multiple?: boolean };
-export type PropertyProps = { readonly name: string; readonly value: JsonValue };
+export type LinkProps =
+  & LinkExtensionProps
+  & {
+    readonly rel: LinkRel;
+    readonly href: string;
+    readonly templated?: boolean | undefined;
+    readonly type?: string | undefined;
+    readonly deprecation?: string | undefined;
+    readonly name?: string | undefined;
+    readonly profile?: string | undefined;
+    readonly title?: string | undefined;
+    readonly hreflang?: string | undefined;
+    readonly children?: never;
+  };
+export type EmbeddedProps = {
+  readonly rel: string;
+  readonly multiple?: boolean;
+};
+export type PropertyProps = {
+  readonly name: string;
+  readonly value: JsonValue;
+  readonly children?: never;
+};
 
 export type ResourceNode = {
   readonly kind: "resource";
-  readonly props: Readonly<Record<string, JsonValue | undefined>>;
+  readonly props: Readonly<Record<string, JsonValue>>;
   readonly children: readonly HalNode[];
 };
 

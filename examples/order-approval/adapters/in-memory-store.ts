@@ -1,7 +1,9 @@
 import type { OrderApproval } from "../domain.ts";
 import type { OrderStore } from "../ports/order-store.ts";
 
-export function createInMemoryOrderStore(seed: readonly OrderApproval[]): OrderStore {
+export function createInMemoryOrderStore(
+  seed: readonly OrderApproval[],
+): OrderStore {
   let orders = new Map(seed.map((order) => [order.id, order] as const));
 
   return {

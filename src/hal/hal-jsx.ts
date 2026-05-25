@@ -22,6 +22,12 @@ const RESERVED_PROPERTY_NAMES = new Set(["_links", "_embedded"]);
 const TEMPLATE_PLACEHOLDER = /\{[^}]+\}/;
 const MAX_CHILD_DEPTH = 64;
 
+export type RenderOptions = {
+  readonly strict?: boolean;
+  readonly arrayLinkRels?: readonly string[];
+  readonly arrayEmbeddedRels?: readonly string[];
+};
+
 export function hal(
   type: string | typeof Fragment,
   props: Readonly<Record<string, unknown>> | null,
@@ -37,21 +43,26 @@ export function hal(
     case "resource":
       return {
         kind: "resource",
-        props: cleanProps(props),
+        props: cleanResourceProps(props),
         children: compactChildren,
       };
     case "link":
+      assertNoChildren("link", compactChildren);
       return toLinkNode(props);
     case "embedded":
       return toEmbeddedNode(props, compactChildren);
     case "property":
+      assertNoChildren("property", compactChildren);
       return toPropertyNode(props);
     default:
       throw new Error(`Unsupported HAL JSX element: ${type}`);
   }
 }
 
-export function renderHal(node: HalNode | readonly HalNode[]): HalResource {
+export function renderHal(
+  node: HalNode | readonly HalNode[],
+  options: RenderOptions = {},
+): HalResource {
   if (isHalNodeArray(node)) {
     throw new Error("HAL document root must be a single <resource> element.");
   }
@@ -60,36 +71,54 @@ export function renderHal(node: HalNode | readonly HalNode[]): HalResource {
     throw new Error("HAL document root must be a <resource> element.");
   }
 
-  return renderResource(node);
+  return renderResource(node, options);
 }
 
-function renderResource(node: ResourceNode): HalResource {
+export function renderHalStrict(
+  node: HalNode | readonly HalNode[],
+): HalResource {
+  return renderHal(node, { strict: true });
+}
+
+function renderResource(
+  node: ResourceNode,
+  options: RenderOptions,
+): HalResource {
   const fields: Record<string, JsonValue> = {};
   const links: Record<string, LinkRelationValue> = {};
   const embedded: Record<string, EmbeddedValue> = {};
   const linkRels = new Set<string>();
 
   for (const [name, value] of Object.entries(node.props)) {
-    if (value !== undefined) {
-      assertJsonValue(value, `resource.${name}`);
-      fields[name] = value;
-    }
+    assertJsonValue(value, `resource.${name}`);
+    fields[name] = value;
   }
 
   for (const child of node.children) {
     switch (child.kind) {
       case "link":
         if (child.rel === "self" && linkRels.has("self")) {
-          throw new Error("Duplicate 'self' link on resource - HAL self relation must be unique.");
+          throw new Error(
+            "Duplicate 'self' link on resource - HAL self relation must be unique.",
+          );
         }
         linkRels.add(child.rel);
-        links[child.rel] = appendRelation(child.rel, links[child.rel], child.link);
+        links[child.rel] = appendRelation(
+          child.rel,
+          links[child.rel],
+          child.link,
+          options,
+        );
         break;
       case "embedded":
         embedded[child.rel] = appendEmbedded(
+          child.rel,
           embedded[child.rel],
-          child.children.map(renderEmbeddedChild),
+          child.children.map((embeddedChild) =>
+            renderEmbeddedChild(embeddedChild, options)
+          ),
           child.multiple,
+          options,
         );
         break;
       case "property":
@@ -97,7 +126,9 @@ function renderResource(node: ResourceNode): HalResource {
         fields[child.name] = child.value;
         break;
       case "resource":
-        throw new Error("Nested <resource> must be wrapped in <embedded rel=\"...\">.");
+        throw new Error(
+          'Nested <resource> must be wrapped in <embedded rel="...">.',
+        );
       default:
         assertNever(child, "HAL node");
     }
@@ -110,14 +141,19 @@ function renderResource(node: ResourceNode): HalResource {
   };
 }
 
-function renderEmbeddedChild(node: HalNode): HalResource {
+function renderEmbeddedChild(
+  node: HalNode,
+  options: RenderOptions,
+): HalResource {
   switch (node.kind) {
     case "resource":
-      return renderResource(node);
+      return renderResource(node, options);
     case "link":
     case "embedded":
     case "property":
-      throw new Error(`<embedded> children must be <resource> elements (got <${node.kind}>).`);
+      throw new Error(
+        `<embedded> children must be <resource> elements (got <${node.kind}>).`,
+      );
     default:
       assertNever(node, "HAL node");
   }
@@ -127,21 +163,28 @@ function appendRelation(
   rel: string,
   current: LinkRelationValue | undefined,
   next: LinkObject,
+  options: RenderOptions,
 ): LinkRelationValue {
   if (current === undefined) {
-    return RELS_ALWAYS_ARRAY.has(rel) ? [next] : next;
+    return shouldRenderArrayRel(rel, options.arrayLinkRels, options)
+      ? [next]
+      : next;
   }
 
   return isLinkObjectArray(current) ? [...current, next] : [current, next];
 }
 
 function appendEmbedded(
+  rel: string,
   current: EmbeddedValue | undefined,
   next: readonly HalResource[],
   multiple: boolean,
+  options: RenderOptions,
 ): EmbeddedValue {
   if (current === undefined) {
-    if (multiple) {
+    if (
+      multiple || shouldRenderArrayRel(rel, options.arrayEmbeddedRels, options)
+    ) {
       return next;
     }
     return next.length === 1 && next[0] !== undefined ? next[0] : next;
@@ -157,7 +200,9 @@ function toLinkNode(props: Readonly<Record<string, unknown>> | null): LinkNode {
   const templated = props?.templated === true;
 
   if (templated && !TEMPLATE_PLACEHOLDER.test(href)) {
-    throw new Error(`link.href '${href}' is marked templated but contains no '{placeholder}'.`);
+    throw new Error(
+      `link.href '${href}' is marked templated but contains no '{placeholder}'.`,
+    );
   }
 
   const link = cleanProps(props) as Record<string, JsonValue>;
@@ -186,7 +231,9 @@ function toEmbeddedNode(
   };
 }
 
-function toPropertyNode(props: Readonly<Record<string, unknown>> | null): PropertyNode {
+function toPropertyNode(
+  props: Readonly<Record<string, unknown>> | null,
+): PropertyNode {
   const name = readString(props, "name", "property.name");
   if (RESERVED_PROPERTY_NAMES.has(name)) {
     throw new Error(
@@ -207,19 +254,60 @@ function toPropertyNode(props: Readonly<Record<string, unknown>> | null): Proper
   };
 }
 
-function cleanProps(
+function cleanResourceProps(
   props: Readonly<Record<string, unknown>> | null,
-): Record<string, JsonValue | undefined> {
-  const output: Record<string, JsonValue | undefined> = {};
+): Record<string, JsonValue> {
+  const output: Record<string, JsonValue> = {};
 
   for (const [name, value] of Object.entries(props ?? {})) {
-    if (name !== "children" && name !== "key") {
-      assertJsonValue(value, name);
-      output[name] = value;
+    if (name === "children" || name === "key" || value === undefined) {
+      continue;
     }
+    if (RESERVED_PROPERTY_NAMES.has(name)) {
+      throw new Error(
+        `resource.${name} is reserved; use <link> or <embedded> instead.`,
+      );
+    }
+    assertJsonValue(value, name);
+    output[name] = value;
   }
 
   return output;
+}
+
+function cleanProps(
+  props: Readonly<Record<string, unknown>> | null,
+): Record<string, JsonValue> {
+  const output: Record<string, JsonValue> = {};
+
+  for (const [name, value] of Object.entries(props ?? {})) {
+    if (name === "children" || name === "key" || value === undefined) {
+      continue;
+    }
+    assertJsonValue(value, name);
+    output[name] = value;
+  }
+
+  return output;
+}
+
+function assertNoChildren(
+  type: "link" | "property",
+  children: readonly HalNode[],
+): void {
+  if (children.length > 0) {
+    throw new Error(`<${type}> does not accept children.`);
+  }
+}
+
+function shouldRenderArrayRel(
+  rel: string,
+  configuredRels: readonly string[] | undefined,
+  options: RenderOptions,
+): boolean {
+  return options.strict === true ||
+    RELS_ALWAYS_ARRAY.has(rel) ||
+    configuredRels?.includes(rel) === true;
 }
 
 function flattenChild(child: HalChild, depth = 0): HalNode[] {
@@ -251,25 +339,34 @@ function readString(
 ): string {
   const value = props?.[name];
 
-  if (typeof value !== "string" || value.length === 0) {
+  if (typeof value !== "string" || value.trim().length === 0) {
     throw new Error(`${label} must be a non-empty string.`);
   }
 
   return value;
 }
 
-function assertJsonValue(value: unknown, label: string): asserts value is JsonValue | undefined {
+function assertJsonValue(
+  value: unknown,
+  label: string,
+): asserts value is JsonValue | undefined {
   if (value === undefined) {
     return;
   }
 
-  if (value === null || typeof value === "string" || typeof value === "boolean") {
+  if (
+    value === null || typeof value === "string" || typeof value === "boolean"
+  ) {
     return;
   }
 
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {
-      throw new Error(`${label} is ${String(value)} - JSON cannot represent NaN or +/-Infinity.`);
+      throw new Error(
+        `${label} is ${
+          String(value)
+        } - JSON cannot represent NaN or +/-Infinity.`,
+      );
     }
     return;
   }
@@ -294,14 +391,20 @@ function assertJsonValue(value: unknown, label: string): asserts value is JsonVa
   throw new Error(`${label} must be JSON-serializable.`);
 }
 
-function isHalNodeArray(value: HalNode | readonly HalNode[] | HalChild): value is readonly HalNode[] {
+function isHalNodeArray(
+  value: HalNode | readonly HalNode[] | HalChild,
+): value is readonly HalNode[] {
   return Array.isArray(value);
 }
 
-function isLinkObjectArray(value: LinkRelationValue): value is readonly LinkObject[] {
+function isLinkObjectArray(
+  value: LinkRelationValue,
+): value is readonly LinkObject[] {
   return Array.isArray(value);
 }
 
-function isHalResourceArray(value: EmbeddedValue): value is readonly HalResource[] {
+function isHalResourceArray(
+  value: EmbeddedValue,
+): value is readonly HalResource[] {
   return Array.isArray(value);
 }

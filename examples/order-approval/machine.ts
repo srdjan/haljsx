@@ -2,23 +2,9 @@ import { assertNever } from "../../src/hal/types.ts";
 import type {
   OrderApproval,
   OrderState,
-  Transition,
   TransitionCommand,
   TransitionResult,
 } from "./domain.ts";
-import { orderStateGraph } from "./state-graph.ts";
-
-export function transitionsFor(order: OrderApproval): readonly Transition[] {
-  const entry = orderStateGraph[order.state.tag];
-  const encodedId = encodeURIComponent(order.id);
-  return Object.entries(entry.transitions).map(([name, def]) => ({
-    rel: `workflow:${name}`,
-    href: `/orders/${encodedId}/${name}`,
-    method: "POST",
-    title: def.title,
-    targetState: def.to,
-  }));
-}
 
 export function applyTransition(
   order: OrderApproval,
@@ -31,7 +17,10 @@ export function applyTransition(
   return { tag: "transitioned", order: { ...order, state: next } };
 }
 
-function nextState(state: OrderState, command: TransitionCommand): OrderState | null {
+function nextState(
+  state: OrderState,
+  command: TransitionCommand,
+): OrderState | null {
   switch (state.tag) {
     case "draft":
       if (command.name === "submit") {
@@ -47,7 +36,9 @@ function nextState(state: OrderState, command: TransitionCommand): OrderState | 
         return {
           tag: "rejected",
           rejectedAt: command.at,
-          reason: trimmed && trimmed.length > 0 ? trimmed : "No reason provided",
+          reason: trimmed && trimmed.length > 0
+            ? trimmed
+            : "No reason provided",
         };
       }
       return null;

@@ -1,8 +1,10 @@
 # HAL JSON JSX Prototype
 
-Author HAL JSON with custom TSX and render it to plain JSON. The library lives in `src/hal/`; everything else under `examples/` exercises it.
+Author HAL JSON with custom TSX and render it to plain JSON. The library lives
+in `src/hal/`; everything else under `examples/` exercises it.
 
-JSX is used as a typed resource description language. No React, no Node, no bundler - just Deno and TypeScript in a light functional style.
+JSX is used as a typed resource description language. No React, no Node, no
+bundler - just Deno and TypeScript in a light functional style.
 
 ## Quick Start
 
@@ -33,10 +35,12 @@ curl -X POST http://localhost:8000/orders/ord_123/reject \
 
 ## The Library
 
-`src/hal/` is the entire library. It has no knowledge of any example - it just provides:
+`src/hal/` is the entire library. It has no knowledge of any example - it just
+provides:
 
 - `hal` and `Fragment`, the JSX factory and fragment marker.
 - `renderHal(node)` to convert a `<resource>` tree into a HAL JSON document.
+- `renderHalStrict(node)` for opt-in stable array relation values.
 - Types: `HalResource`, `LinkObject`, `JsonValue`, `LinkRel`, etc.
 
 ### Design
@@ -44,15 +48,21 @@ curl -X POST http://localhost:8000/orders/ord_123/reject \
 - `<resource>` becomes a HAL resource object.
 - `<link rel="..." href="...">` appends to `_links`.
 - Repeated link relations become arrays, following HAL conventions.
-- The `curies` relation is always serialized as an array, even with a single entry, matching the HAL spec recommendation.
+- The `curies` relation is always serialized as an array, even with a single
+  entry, matching the HAL spec recommendation.
 - `<embedded rel="...">` wraps child `<resource>` elements into `_embedded`.
-- `<property name="..." value={...}>` adds JSON fields when JSX props are too awkward.
-- Boundary validation rejects unsupported elements, missing `rel`/`href`, non-resource document roots, non-JSON values, duplicate `self` links, and `templated` URIs that contain no `{placeholder}`.
+- `<property name="..." value={...}>` adds JSON fields when JSX props are too
+  awkward.
+- Boundary validation rejects unsupported elements, missing `rel`/`href`,
+  non-resource document roots, non-JSON values, duplicate `self` links, and
+  `templated` URIs that contain no `{placeholder}`. It also rejects reserved
+  `_links` / `_embedded` resource props, blank HAL strings, and children on
+  `<link>` / `<property>`.
 
 ### Minimal use
 
 ```tsx
-import { hal, renderHal } from "./src/hal/hal-jsx.ts";
+import { hal, renderHal } from "./src/hal/mod.ts";
 void hal;
 
 const order = renderHal(
@@ -71,20 +81,31 @@ const order = renderHal(
 
 ### `examples/showcase.tsx`
 
-A standalone TSX that exercises all engine features: curies, templated URIs, repeated rels, `<property>` for arrays, and embedded resources. Run with `deno task showcase`.
+A standalone TSX that exercises all engine features: curies, templated URIs,
+repeated rels, `<property>` for arrays, and embedded resources. Run with
+`deno task showcase`.
 
 ### `examples/order-approval/`
 
 A worked example of a domain-driven HAL service:
 
-- `domain.ts`, `state-graph.ts`, `machine.ts` - the pure workflow model. The state graph is the single source of truth; `transitionsFor`, `applyTransition`, the embedded `workflow:states` catalog, and the route guard `isTransitionName` are all derived from it.
-- `render.tsx` - turns an `OrderApproval` into a HAL resource using the library.
-- `cli.tsx` - prints the example workflow document. Run with `deno task workflow`.
-- `ports/clock.ts`, `ports/order-store.ts` - capability ports the server depends on.
-- `adapters/in-memory-store.ts`, `adapters/system-clock.ts` - Deno-side implementations.
-- `server.tsx` - the HTTP handler composed from the ports.
+- `domain.ts`, `state-graph.ts`, `machine.ts` - the pure workflow model.
+  `applyTransition` is decoupled from JSX rendering.
+- `workflow-read-model.ts` - derives transition links and workflow catalog data
+  from the state graph for rendering.
+- `render.tsx` - turns an `OrderApproval` read model into a HAL resource using
+  the library.
+- `service.ts` - application service that owns store/clock usage, persistence,
+  and per-order transition locking.
+- `cli.tsx` - prints the example workflow document. Run with
+  `deno task workflow`.
+- `ports/clock.ts`, `ports/order-store.ts` - capability ports the server depends
+  on.
+- `adapters/in-memory-store.ts`, `adapters/system-clock.ts` - Deno-side
+  implementations.
+- `server.tsx` - the HTTP handler composed from the workflow service.
 - `main.ts` - composition root that starts the server. `deno task dev`.
-- `server.test.ts`, `machine.test.ts` - unit and HTTP tests.
+- `server.test.ts`, `service.test.ts`, `machine.test.ts` - unit and HTTP tests.
 
 The workflow state is a TypeScript tagged union:
 
@@ -93,7 +114,11 @@ type OrderState =
   | { readonly tag: "draft" }
   | { readonly tag: "submitted"; readonly submittedAt: string }
   | { readonly tag: "approved"; readonly approvedAt: string }
-  | { readonly tag: "rejected"; readonly rejectedAt: string; readonly reason: string };
+  | {
+    readonly tag: "rejected";
+    readonly rejectedAt: string;
+    readonly reason: string;
+  };
 ```
 
 Routes exposed by `main.ts`:
@@ -128,25 +153,31 @@ Routes exposed by `main.ts`:
 │       ├── render.tsx
 │       ├── server.test.ts
 │       ├── server.tsx
-│       └── state-graph.ts
+│       ├── service.test.ts
+│       ├── service.ts
+│       ├── state-graph.ts
+│       └── workflow-read-model.ts
 └── src/
     └── hal/
+        ├── hal-jsx-types.test.tsx
         ├── hal-jsx.test.tsx
         ├── hal-jsx.ts
+        ├── mod.ts
         └── types.ts
 ```
 
-`src/` is the library and depends on nothing in `examples/`. `examples/order-approval/` is a self-contained demo.
+`src/` is the library and depends on nothing in `examples/`.
+`examples/order-approval/` is a self-contained demo.
 
 ## Tasks
 
 ```sh
 deno task dev        # start the order-approval HTTP server on port 8000
 deno task check      # typecheck every file
-deno task test       # run all 29 tests
+deno task test       # run all 57 tests
 deno task showcase   # print the HAL feature showcase document
 deno task workflow   # print the order-approval workflow document
-deno task verify     # check + test + showcase + workflow
+deno task verify     # fmt check + lint + check + test + showcase + workflow
 ```
 
 ## Style
@@ -154,7 +185,11 @@ deno task verify     # check + test + showcase + workflow
 The codebase follows light functional TypeScript:
 
 - Pure functions and `readonly` data; no classes.
-- Tagged unions for state (`OrderState`, `TransitionResult`, `CommandParseResult`) with exhaustive `switch` matching via `assertNever`.
-- Capability ports passed in, adapters injected at the composition root (`examples/order-approval/main.ts`).
+- Tagged unions for state (`OrderState`, `TransitionResult`,
+  `CommandParseResult`) with exhaustive `switch` matching via `assertNever`.
+- Capability ports passed into the application service, adapters injected at the
+  composition root (`examples/order-approval/main.ts`).
 - `unknown` at boundaries with narrowing, never `any`.
-- Engine validation errors are programmer errors at authoring time and throw with explicit messages - the only place exceptions surface, contained by the engine's API.
+- Engine validation errors are programmer errors at authoring time and throw
+  with explicit messages - the only place exceptions surface, contained by the
+  engine's API.

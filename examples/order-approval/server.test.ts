@@ -1,16 +1,20 @@
-import { assert, assertEquals } from "jsr:@std/assert@1";
+import { assert, assertEquals, assertThrows } from "@std/assert";
 import type { OrderApproval } from "./domain.ts";
 import { exampleOrder } from "./fixtures.ts";
 import type { Clock } from "./ports/clock.ts";
 import { createInMemoryOrderStore } from "./adapters/in-memory-store.ts";
+import { parsePort } from "./main.ts";
 import { createHandler } from "./server.tsx";
+import { createOrderWorkflowService } from "./service.ts";
 
 const fixedClock: Clock = { nowIso: () => "2026-05-25T14:00:00.000Z" };
 
 function freshHandler(seed: readonly OrderApproval[] = [exampleOrder]) {
   return createHandler({
-    clock: fixedClock,
-    store: createInMemoryOrderStore(seed),
+    service: createOrderWorkflowService({
+      clock: fixedClock,
+      store: createInMemoryOrderStore(seed),
+    }),
   });
 }
 
@@ -19,7 +23,10 @@ Deno.test("approves a submitted order", async () => {
 
   const initial = await handler(new Request("http://localhost/orders/ord_123"));
   assertEquals(initial.status, 200);
-  assertEquals(initial.headers.get("content-type"), "application/hal+json; charset=utf-8");
+  assertEquals(
+    initial.headers.get("content-type"),
+    "application/hal+json; charset=utf-8",
+  );
 
   const initialBody = await initial.json();
   assertEquals(initialBody.state, "submitted");
@@ -38,7 +45,10 @@ Deno.test("approves a submitted order", async () => {
 
 Deno.test("rejects double-transition with 409", async () => {
   const handler = freshHandler([
-    { ...exampleOrder, state: { tag: "approved", approvedAt: "2026-05-25T13:00:00Z" } },
+    {
+      ...exampleOrder,
+      state: { tag: "approved", approvedAt: "2026-05-25T13:00:00Z" },
+    },
   ]);
 
   const response = await handler(
@@ -131,7 +141,9 @@ Deno.test("400 on malformed JSON", async () => {
 
 Deno.test("404 on unknown order", async () => {
   const handler = freshHandler();
-  const response = await handler(new Request("http://localhost/orders/ord_missing"));
+  const response = await handler(
+    new Request("http://localhost/orders/ord_missing"),
+  );
   assertEquals(response.status, 404);
 });
 
@@ -192,20 +204,32 @@ Deno.test("whitespace-only reject reason falls back to default", async () => {
 
 Deno.test("503 + problem+json when store.save rejects", async () => {
   const handler = createHandler({
-    clock: fixedClock,
-    store: {
-      get: () => Promise.resolve(exampleOrder),
-      save: () => Promise.reject(new Error("disk full")),
-    },
+    service: createOrderWorkflowService({
+      clock: fixedClock,
+      store: {
+        get: () => Promise.resolve(exampleOrder),
+        save: () => Promise.reject(new Error("disk full")),
+      },
+    }),
   });
   const response = await handler(
     new Request("http://localhost/orders/ord_123/approve", { method: "POST" }),
   );
   assertEquals(response.status, 503);
-  assertEquals(response.headers.get("content-type"), "application/problem+json; charset=utf-8");
+  assertEquals(
+    response.headers.get("content-type"),
+    "application/problem+json; charset=utf-8",
+  );
   const body = await response.json();
   assertEquals(body.title, "Persistence failure");
   assertEquals(body.detail.includes("disk full"), true);
+});
+
+Deno.test("parsePort handles defaults and rejects invalid values", () => {
+  assertEquals(parsePort(undefined), 8000);
+  assertEquals(parsePort(""), 8000);
+  assertEquals(parsePort("9000"), 9000);
+  assertThrows(() => parsePort("-1"), Error, "Invalid PORT");
 });
 
 Deno.test("405 on GET to a transition route", async () => {
@@ -237,8 +261,14 @@ Deno.test("404 on unknown transition name", async () => {
 Deno.test("concurrent transitions serialize per order id", async () => {
   const handler = freshHandler();
   const [approveRes, rejectRes] = await Promise.all([
-    handler(new Request("http://localhost/orders/ord_123/approve", { method: "POST" })),
-    handler(new Request("http://localhost/orders/ord_123/reject", { method: "POST" })),
+    handler(
+      new Request("http://localhost/orders/ord_123/approve", {
+        method: "POST",
+      }),
+    ),
+    handler(
+      new Request("http://localhost/orders/ord_123/reject", { method: "POST" }),
+    ),
   ]);
   const statuses = [approveRes.status, rejectRes.status].sort();
   assertEquals(statuses, [200, 409]);
@@ -258,7 +288,9 @@ Deno.test("order ids with slash and space are routed correctly via URL encoding"
   const body = await get.json();
   assertEquals(body.id, tricky.id);
   const submit = await handler(
-    new Request(`http://localhost/orders/${encoded}/submit`, { method: "POST" }),
+    new Request(`http://localhost/orders/${encoded}/submit`, {
+      method: "POST",
+    }),
   );
   assertEquals(submit.status, 200);
   const submitted = await submit.json();

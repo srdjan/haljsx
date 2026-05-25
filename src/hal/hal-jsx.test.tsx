@@ -1,5 +1,5 @@
-import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { Fragment, hal, renderHal } from "./hal-jsx.ts";
+import { assert, assertEquals, assertThrows } from "@std/assert";
+import { Fragment, hal, renderHal, renderHalStrict } from "./hal-jsx.ts";
 import type { HalResource } from "./types.ts";
 void hal;
 void Fragment;
@@ -43,11 +43,20 @@ Deno.test("embedded children must be resource elements", () => {
 Deno.test("curies is always serialized as an array", () => {
   const result = renderHal(
     <resource id="root">
-      <link rel="curies" name="ea" href="https://example.com/docs/rels/{rel}" templated />
+      <link
+        rel="curies"
+        name="ea"
+        href="https://example.com/docs/rels/{rel}"
+        templated
+      />
     </resource>,
   );
   assertEquals(result._links?.curies, [
-    { name: "ea", href: "https://example.com/docs/rels/{rel}", templated: true },
+    {
+      name: "ea",
+      href: "https://example.com/docs/rels/{rel}",
+      templated: true,
+    },
   ]);
 });
 
@@ -149,7 +158,9 @@ Deno.test("null, false and undefined children are skipped", () => {
 Deno.test("fragments flatten into siblings", () => {
   const result = renderHal(
     <resource id="r">
-      {hal(Fragment, null,
+      {hal(
+        Fragment,
+        null,
         hal("link", { rel: "ea:a", href: "/a" }),
         hal("link", { rel: "ea:b", href: "/b" }),
       )}
@@ -206,7 +217,10 @@ Deno.test("null-prototype objects pass JSON validation", () => {
   safeDict.label = "ok";
   const result = renderHal(
     <resource id="r">
-      <property name="meta" value={safeDict as unknown as Record<string, never>} />
+      <property
+        name="meta"
+        value={safeDict as unknown as Record<string, never>}
+      />
     </resource>,
   );
   assertEquals(result.meta, { k: 1, label: "ok" });
@@ -233,6 +247,105 @@ Deno.test("<property> rejects _links and _embedded reserved names", () => {
     Error,
     "reserved",
   );
+});
+
+Deno.test("<resource> rejects _links and _embedded reserved props", () => {
+  assertThrows(
+    () => renderHal(<resource _links={{ self: { href: "/x" } } as never} />),
+    Error,
+    "reserved",
+  );
+  assertThrows(
+    () => renderHal(<resource _embedded={{ item: { id: "x" } } as never} />),
+    Error,
+    "reserved",
+  );
+});
+
+Deno.test("HAL string attributes must not be blank", () => {
+  assertThrows(
+    () =>
+      renderHal(
+        <resource>
+          <link rel=" " href="/x" />
+        </resource>,
+      ),
+    Error,
+    "link.rel",
+  );
+  assertThrows(
+    () =>
+      renderHal(
+        <resource>
+          <link rel="self" href=" " />
+        </resource>,
+      ),
+    Error,
+    "link.href",
+  );
+  assertThrows(
+    () =>
+      renderHal(
+        <resource>
+          <property name=" " value="x" />
+        </resource>,
+      ),
+    Error,
+    "property.name",
+  );
+});
+
+Deno.test("<link> and <property> reject children", () => {
+  assertThrows(
+    () =>
+      renderHal(
+        <resource>
+          {hal(
+            "link",
+            { rel: "self", href: "/x" },
+            hal("resource", { id: "ignored" }),
+          )}
+        </resource>,
+      ),
+    Error,
+    "does not accept children",
+  );
+  assertThrows(
+    () =>
+      renderHal(
+        <resource>
+          {hal(
+            "property",
+            { name: "x", value: "y" },
+            hal("resource", { id: "ignored" }),
+          )}
+        </resource>,
+      ),
+    Error,
+    "does not accept children",
+  );
+});
+
+Deno.test("undefined link attributes are omitted", () => {
+  const result = renderHal(
+    <resource id="r">
+      <link rel="self" href="/r" title={undefined} />
+    </resource>,
+  );
+  assertEquals(result._links?.self, { href: "/r" });
+});
+
+Deno.test("strict rendering keeps relation values as arrays", () => {
+  const result = renderHalStrict(
+    <resource id="r">
+      <link rel="self" href="/r" />
+      <embedded rel="customer">
+        <resource id="cus_1" />
+      </embedded>
+    </resource>,
+  );
+  assertEquals(result._links?.self, [{ href: "/r" }]);
+  assertEquals(result._embedded?.customer, [{ id: "cus_1" }]);
 });
 
 Deno.test("<embedded multiple> emits an array even with a single child", () => {
@@ -263,11 +376,12 @@ Deno.test("deeply nested HalChild arrays are bounded by MAX_CHILD_DEPTH", () => 
   const cyclic: unknown[] = [];
   cyclic.push(cyclic);
   assertThrows(
-    () => renderHal(
-      <resource id="r">
-        {cyclic as never}
-      </resource>,
-    ),
+    () =>
+      renderHal(
+        <resource id="r">
+          {cyclic as never}
+        </resource>,
+      ),
     Error,
     "nesting exceeded",
   );

@@ -1,4 +1,4 @@
-import { Fragment, hal } from "./hal-jsx.ts";
+import { Fragment, hal, registerLinkExtension } from "./hal-jsx.ts";
 import type {
   HalChild,
   HalComponentProps,
@@ -10,6 +10,20 @@ import type {
   LinkRel,
   Rel,
 } from "./types.ts";
+
+declare module "./types.ts" {
+  interface HalResourceRegistry {
+    readonly "workflow-state": {
+      readonly terminal: boolean;
+    };
+    readonly "workflow-exit-invariant": {
+      readonly description?: string;
+      readonly satisfied?: boolean;
+    };
+  }
+}
+
+registerLinkExtension("workflow", ["method", "targetState"]);
 
 export type ResourceMetadataProps = {
   readonly self?: HrefValue;
@@ -63,7 +77,9 @@ export function WorkflowDefinition(
 ): HalElement {
   return hal(
     "resource",
-    resourceProps({ id: props.id, name: props.name }),
+    props.name === undefined
+      ? { id: props.id }
+      : { id: props.id, name: props.name },
     ...componentChildren(props.children),
   );
 }
@@ -73,10 +89,14 @@ export type WorkflowStagesProps = HalComponentProps<{
 }>;
 
 export function WorkflowStages(props: WorkflowStagesProps): HalElement {
+  const entries = flattenNodes(props.children);
+  if (entries.length === 0) {
+    return hal(Fragment, null);
+  }
   return hal(
     "embedded",
     { rel: props.rel ?? "workflow:stages", multiple: true },
-    ...componentChildren(props.children),
+    ...entries,
   );
 }
 
@@ -88,7 +108,11 @@ export type WorkflowStageProps = HalComponentProps<{
 export function WorkflowStage(props: WorkflowStageProps): HalElement {
   return hal(
     "resource",
-    { name: props.name, terminal: props.terminal },
+    {
+      $kind: "workflow-state",
+      name: props.name,
+      terminal: props.terminal,
+    },
     ...componentChildren(props.children),
   );
 }
@@ -119,34 +143,73 @@ export function WorkflowStep<TargetState extends string = string>(
     href: props.href,
     method: props.method,
     targetState: props.targetState,
-    title: props.title,
-    templated: props.templated,
+    ...(props.title === undefined ? {} : { title: props.title }),
+    ...(props.templated === undefined ? {} : { templated: props.templated }),
   });
+}
+
+export type WorkflowExitInvariantsProps = HalComponentProps<{
+  readonly rel?: `workflow:${string}`;
+}>;
+
+export function WorkflowExitInvariants(
+  props: WorkflowExitInvariantsProps,
+): HalElement {
+  const entries = flattenNodes(props.children);
+  if (entries.length === 0) {
+    return hal(Fragment, null);
+  }
+  return hal(
+    "embedded",
+    { rel: props.rel ?? "workflow:exit-invariants", multiple: true },
+    ...entries,
+  );
 }
 
 export type WorkflowExitInvariantProps = HalComponentProps<{
   readonly name: string;
-  readonly rel?: `workflow:${string}`;
   readonly description?: string;
   readonly satisfied?: boolean;
 }>;
 
+/**
+ * Renders one exit-invariant resource. Must be a child of
+ * `<WorkflowExitInvariants>` - the engine throws "Nested <resource> must be
+ * wrapped in <embedded rel='...'>" if you place it directly under `<resource>`.
+ */
 export function WorkflowExitInvariant(
   props: WorkflowExitInvariantProps,
 ): HalElement {
   return hal(
-    "embedded",
-    { rel: props.rel ?? "workflow:exit-invariants", multiple: true },
-    hal(
-      "resource",
-      resourceProps({
-        name: props.name,
-        description: props.description,
-        satisfied: props.satisfied,
-      }),
-      ...componentChildren(props.children),
-    ),
+    "resource",
+    {
+      $kind: "workflow-exit-invariant",
+      name: props.name,
+      ...(props.description === undefined
+        ? {}
+        : { description: props.description }),
+      ...(props.satisfied === undefined ? {} : { satisfied: props.satisfied }),
+    },
+    ...componentChildren(props.children),
   );
+}
+
+export type KindedPropertyProps<T extends { readonly tag: string }> = {
+  readonly name: string;
+  readonly value: T;
+  readonly project: (value: T) => JsonValue;
+};
+
+export function KindedProperty<T extends { readonly tag: string }>(
+  props: KindedPropertyProps<T>,
+): HalElement {
+  const value = props.project(props.value);
+  if (value === undefined) {
+    throw new Error(
+      `KindedProperty '${props.name}' projection returned undefined for tag '${props.value.tag}'.`,
+    );
+  }
+  return hal("property", { name: props.name, value });
 }
 
 function linkOrNull(rel: LinkRel, href: HrefValue | undefined): HalNode | null {
@@ -172,14 +235,7 @@ function componentChildren(
   return Array.isArray(children) ? children : [children];
 }
 
-function resourceProps(
-  props: Readonly<Record<string, JsonValue | undefined>>,
-): Readonly<Record<string, JsonValue>> {
-  const out: Record<string, JsonValue> = {};
-  for (const [name, value] of Object.entries(props)) {
-    if (value !== undefined) {
-      out[name] = value;
-    }
-  }
-  return out;
+function flattenNodes(children: HalChild): readonly HalNode[] {
+  const flattened = hal(Fragment, null, ...componentChildren(children));
+  return flattened as readonly HalNode[];
 }

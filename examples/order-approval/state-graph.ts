@@ -1,4 +1,3 @@
-import { registerLinkExtension } from "../../src/hal/mod.ts";
 import type { StateTag } from "./domain.ts";
 
 declare module "../../src/hal/types.ts" {
@@ -19,13 +18,8 @@ declare module "../../src/hal/types.ts" {
       readonly total: number;
       readonly currency: string;
     };
-    readonly "workflow-state": {
-      readonly terminal: boolean;
-    };
   }
 }
-
-registerLinkExtension("workflow", ["method", "targetState"]);
 
 type TransitionDefinition = {
   readonly to: StateTag;

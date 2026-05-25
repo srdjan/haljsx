@@ -1,17 +1,21 @@
 export {
+  KindedProperty,
   PaginationLinks,
   ResourceMetadata,
   WorkflowDefinition,
   WorkflowExitInvariant,
+  WorkflowExitInvariants,
   WorkflowStage,
   WorkflowStages,
   WorkflowStep,
 } from "./components.ts";
 export type {
+  KindedPropertyProps,
   PaginationLinksProps,
   ResourceMetadataProps,
   WorkflowDefinitionProps,
   WorkflowExitInvariantProps,
+  WorkflowExitInvariantsProps,
   WorkflowLinkMethod,
   WorkflowStageProps,
   WorkflowStagesProps,

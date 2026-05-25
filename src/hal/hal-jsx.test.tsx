@@ -5,6 +5,7 @@ import {
   PaginationLinks,
   ResourceMetadata,
   WorkflowExitInvariant,
+  WorkflowExitInvariants,
   WorkflowStage,
   WorkflowStages,
   WorkflowStep,
@@ -291,11 +292,13 @@ Deno.test("standard reusable components render valid HAL structures", () => {
           />
         </WorkflowStage>
       </WorkflowStages>
-      <WorkflowExitInvariant
-        name="approval-recorded"
-        description="Approval timestamp is present before exit."
-        satisfied
-      />
+      <WorkflowExitInvariants>
+        <WorkflowExitInvariant
+          name="approval-recorded"
+          description="Approval timestamp is present before exit."
+          satisfied
+        />
+      </WorkflowExitInvariants>
     </resource>,
   );
 

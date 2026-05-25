@@ -42,8 +42,10 @@ provides:
 - `renderHal(node)` to convert a `<resource>` tree into a HAL JSON document.
 - `renderHalStrict(node)` for opt-in stable array relation values.
 - Reusable functional components: `ResourceMetadata`, `PaginationLinks`,
-  `WorkflowDefinition`, `WorkflowStages`, `WorkflowStage`, `WorkflowStep`, and
-  `WorkflowExitInvariant`.
+  `WorkflowDefinition`, `WorkflowStages`, `WorkflowStage`, `WorkflowStep`,
+  `WorkflowExitInvariants` (container), `WorkflowExitInvariant` (entry, must be
+  used inside `WorkflowExitInvariants`), and `KindedProperty` (project a
+  discriminated-union value into a single `<property>`).
 - `rel`, `href`, `mediaType` smart constructors that return branded values
   (`Rel<R>`, `Href<H>`, `TemplatedHref<Vars, H>`, `MediaType<M>`).
 - `createTypedLink(prefix)` returns a wrapper component that requires the
@@ -220,6 +222,7 @@ Routes exposed by `main.ts`:
 └── src/
     └── hal/
         ├── brands.ts
+        ├── components.test.tsx
         ├── components.ts
         ├── hal-jsx-types.test.tsx
         ├── hal-jsx.test.tsx
@@ -236,7 +239,7 @@ Routes exposed by `main.ts`:
 ```sh
 deno task dev        # start the order-approval HTTP server on port 8000
 deno task check      # typecheck every file
-deno task test       # run all 64 tests
+deno task test       # run all 75 tests
 deno task showcase   # print the HAL feature showcase document
 deno task workflow   # print the order-approval workflow document
 deno task verify     # fmt check + lint + check + test + showcase + workflow

@@ -1,8 +1,8 @@
 {
   "tasks": {
     "dev": "deno run --allow-net --allow-env examples/order-approval/main.ts",
-    "check": "deno check src/hal/mod.ts src/hal/hal-jsx.ts src/hal/hal-jsx.test.tsx src/hal/hal-jsx-types.test.tsx examples/showcase.tsx examples/order-approval/render.tsx examples/order-approval/machine.test.ts examples/order-approval/cli.tsx examples/order-approval/main.ts examples/order-approval/server.tsx examples/order-approval/server.test.ts examples/order-approval/service.test.ts",
-    "test": "deno test src/hal/hal-jsx.test.tsx examples/order-approval/machine.test.ts examples/order-approval/server.test.ts examples/order-approval/service.test.ts",
+    "check": "deno check src/hal/mod.ts src/hal/hal-jsx.ts src/hal/hal-jsx.test.tsx src/hal/hal-jsx-types.test.tsx src/hal/components.test.tsx examples/showcase.tsx examples/order-approval/render.tsx examples/order-approval/machine.test.ts examples/order-approval/cli.tsx examples/order-approval/main.ts examples/order-approval/server.tsx examples/order-approval/server.test.ts examples/order-approval/service.test.ts",
+    "test": "deno test src/hal/hal-jsx.test.tsx src/hal/components.test.tsx examples/order-approval/machine.test.ts examples/order-approval/server.test.ts examples/order-approval/service.test.ts",
     "showcase": "deno run examples/showcase.tsx",
     "workflow": "deno run examples/order-approval/cli.tsx",
     "verify": "deno fmt --check && deno lint && deno task check && deno task test && deno task showcase > /dev/null && deno task workflow > /dev/null"

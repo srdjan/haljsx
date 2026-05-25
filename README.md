@@ -41,6 +41,9 @@ provides:
 - `hal` and `Fragment`, the JSX factory and fragment marker.
 - `renderHal(node)` to convert a `<resource>` tree into a HAL JSON document.
 - `renderHalStrict(node)` for opt-in stable array relation values.
+- Reusable functional components: `ResourceMetadata`, `PaginationLinks`,
+  `WorkflowDefinition`, `WorkflowStages`, `WorkflowStage`, `WorkflowStep`, and
+  `WorkflowExitInvariant`.
 - `rel`, `href`, `mediaType` smart constructors that return branded values
   (`Rel<R>`, `Href<H>`, `TemplatedHref<Vars, H>`, `MediaType<M>`).
 - `createTypedLink(prefix)` returns a wrapper component that requires the
@@ -72,6 +75,8 @@ provides:
 - Any link whose rel matches a prefix registered via `registerLinkExtension`
   must carry the declared required keys, regardless of whether the link is built
   via `<link>`, `createTypedLink`, or raw `hal()` calls.
+- Functional components are plain pure functions that receive typed props plus
+  optional `children`, then return a HAL JSX element or fragment.
 
 ### Minimal use
 
@@ -88,6 +93,47 @@ const order = renderHal(
       </resource>
     </embedded>
   </resource>,
+);
+```
+
+### Reusable components
+
+```tsx
+import {
+  hal,
+  HalComponentProps,
+  renderHal,
+  ResourceMetadata,
+  WorkflowStage,
+  WorkflowStages,
+  WorkflowStep,
+} from "./src/hal/mod.ts";
+void hal;
+
+function OrderSummary(
+  props: HalComponentProps<{ readonly id: string }>,
+): JSX.Element {
+  return (
+    <resource id={props.id}>
+      <ResourceMetadata self={`/orders/${props.id}`} />
+      {props.children}
+    </resource>
+  );
+}
+
+const workflow = renderHal(
+  <OrderSummary id="ord_123">
+    <WorkflowStages rel="workflow:states">
+      <WorkflowStage name="submitted" terminal={false}>
+        <WorkflowStep
+          rel="workflow:approve"
+          href="/orders/ord_123/approve"
+          method="POST"
+          targetState="approved"
+        />
+      </WorkflowStage>
+    </WorkflowStages>
+  </OrderSummary>,
 );
 ```
 
@@ -174,6 +220,7 @@ Routes exposed by `main.ts`:
 └── src/
     └── hal/
         ├── brands.ts
+        ├── components.ts
         ├── hal-jsx-types.test.tsx
         ├── hal-jsx.test.tsx
         ├── hal-jsx.ts
@@ -189,7 +236,7 @@ Routes exposed by `main.ts`:
 ```sh
 deno task dev        # start the order-approval HTTP server on port 8000
 deno task check      # typecheck every file
-deno task test       # run all 59 tests
+deno task test       # run all 64 tests
 deno task showcase   # print the HAL feature showcase document
 deno task workflow   # print the order-approval workflow document
 deno task verify     # fmt check + lint + check + test + showcase + workflow

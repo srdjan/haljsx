@@ -1,4 +1,14 @@
+/** @jsxRuntime classic */
+/** @jsx hal */
 import { assert, assertEquals, assertThrows } from "@std/assert";
+import {
+  PaginationLinks,
+  ResourceMetadata,
+  WorkflowExitInvariant,
+  WorkflowStage,
+  WorkflowStages,
+  WorkflowStep,
+} from "./components.ts";
 import {
   Fragment,
   hal,
@@ -6,7 +16,7 @@ import {
   renderHal,
   renderHalStrict,
 } from "./hal-jsx.ts";
-import type { HalResource } from "./types.ts";
+import type { HalComponentProps, HalResource } from "./types.ts";
 void hal;
 void Fragment;
 
@@ -173,12 +183,13 @@ Deno.test("property accepts array values", () => {
   assertEquals(result.items, [{ sku: "a" }, { sku: "b" }]);
 });
 
-Deno.test("null, false and undefined children are skipped", () => {
+Deno.test("null, boolean and undefined children are skipped", () => {
   const result = renderHal(
     <resource id="r">
       <link rel="self" href="/r" />
       {null}
       {false}
+      {true}
       {undefined}
       <link rel="ea:other" href="/o" />
     </resource>,
@@ -200,6 +211,126 @@ Deno.test("fragments flatten into siblings", () => {
   );
   assertEquals(result._links?.["ea:a"], { href: "/a" });
   assertEquals(result._links?.["ea:b"], { href: "/b" });
+});
+
+Deno.test("functional component can render the document root", () => {
+  function RootResource(
+    props: HalComponentProps<{ readonly id: string }>,
+  ): JSX.Element {
+    return (
+      <resource id={props.id}>
+        <link rel="self" href={`/resources/${props.id}`} />
+        {props.children}
+      </resource>
+    );
+  }
+
+  const result = renderHal(
+    <RootResource id="r">
+      <property name="count" value={1} />
+    </RootResource>,
+  );
+
+  assertEquals(result, {
+    id: "r",
+    count: 1,
+    _links: { self: { href: "/resources/r" } },
+  });
+});
+
+Deno.test("functional component fragments flatten into parent children", () => {
+  function CommonLinks(): JSX.Element {
+    return hal(
+      Fragment,
+      null,
+      <link rel="ea:a" href="/a" />,
+      <link rel="ea:b" href="/b" />,
+    );
+  }
+
+  const result = renderHal(
+    <resource id="r">
+      <CommonLinks />
+    </resource>,
+  );
+
+  assertEquals(result._links?.["ea:a"], { href: "/a" });
+  assertEquals(result._links?.["ea:b"], { href: "/b" });
+});
+
+Deno.test("functional component invalid returns fail at the boundary", () => {
+  function InvalidComponent(): JSX.Element {
+    return "not HAL" as never;
+  }
+
+  assertThrows(
+    () => <InvalidComponent />,
+    Error,
+    "Functional component must return a HAL JSX element or fragment",
+  );
+});
+
+Deno.test("standard reusable components render valid HAL structures", () => {
+  const result = renderHal(
+    <resource id="workflow">
+      <ResourceMetadata
+        self="/workflows/order-approval"
+        describes="/docs/workflows/order-approval"
+        title="Order approval"
+        properties={{ version: 1 }}
+      />
+      <PaginationLinks next="/workflows?page=2" last="/workflows?page=5" />
+      <WorkflowStages>
+        <WorkflowStage name="submitted" terminal={false}>
+          <WorkflowStep
+            rel="workflow:approve"
+            href="/orders/ord_1/approve"
+            method="POST"
+            targetState="approved"
+            title="Approve order"
+          />
+        </WorkflowStage>
+      </WorkflowStages>
+      <WorkflowExitInvariant
+        name="approval-recorded"
+        description="Approval timestamp is present before exit."
+        satisfied
+      />
+    </resource>,
+  );
+
+  assertEquals(result.title, "Order approval");
+  assertEquals(result.version, 1);
+  assertEquals(result._links?.self, { href: "/workflows/order-approval" });
+  assertEquals(result._links?.describes, {
+    href: "/docs/workflows/order-approval",
+  });
+  assertEquals(result._links?.next, { href: "/workflows?page=2" });
+
+  const stages = result._embedded?.["workflow:stages"] as unknown as readonly {
+    readonly name: string;
+    readonly _links: {
+      readonly "workflow:approve": { readonly targetState: string };
+    };
+  }[];
+  assertEquals(stages[0]?.name, "submitted");
+  assertEquals(
+    stages[0]?._links["workflow:approve"].targetState,
+    "approved",
+  );
+
+  const invariants = result._embedded?.[
+    "workflow:exit-invariants"
+  ] as readonly {
+    readonly name: string;
+    readonly description: string;
+    readonly satisfied: boolean;
+  }[];
+  assertEquals(invariants[0], {
+    name: "approval-recorded",
+    description: "Approval timestamp is present before exit.",
+    satisfied: true,
+  });
 });
 
 Deno.test("NaN, Infinity, -Infinity in property values are rejected", () => {
@@ -240,6 +371,17 @@ Deno.test("non-finite numbers on resource props are rejected", () => {
     () => renderHal(<resource id="r" total={Number.NaN} />),
     Error,
     "NaN",
+  );
+});
+
+Deno.test("HAL JSX nodes are rejected as resource property values", () => {
+  assertThrows(
+    () =>
+      renderHal(
+        <resource bad={<link rel="self" href="/x" /> as never} />,
+      ),
+    Error,
+    "not a HAL JSX node",
   );
 });
 

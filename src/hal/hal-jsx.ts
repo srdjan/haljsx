@@ -1,8 +1,10 @@
 import {
   assertNever,
   type EmbeddedNode,
+  type EmbeddedProps,
   type EmbeddedValue,
   type HalChild,
+  type HalElement,
   type HalFunctionComponent,
   type HalNode,
   type HalResource,
@@ -11,9 +13,12 @@ import {
   type LinkExtensionSuffix,
   type LinkNode,
   type LinkObject,
+  type LinkProps,
   type LinkRelationValue,
   type PropertyNode,
+  type PropertyProps,
   type ResourceNode,
+  type ResourceProps,
   type TypedLinkProps,
 } from "./types.ts";
 
@@ -34,6 +39,36 @@ export type RenderOptions = {
 };
 
 export function hal(
+  type: typeof Fragment,
+  props: Readonly<Record<string, unknown>> | null,
+  ...children: readonly HalChild[]
+): readonly HalNode[];
+export function hal(
+  type: "resource",
+  props: ResourceProps | null,
+  ...children: readonly HalChild[]
+): ResourceNode;
+export function hal(
+  type: "link",
+  props: LinkProps | null,
+  ...children: readonly HalChild[]
+): LinkNode;
+export function hal(
+  type: "embedded",
+  props: EmbeddedProps | null,
+  ...children: readonly HalChild[]
+): EmbeddedNode;
+export function hal(
+  type: "property",
+  props: PropertyProps | null,
+  ...children: readonly HalChild[]
+): PropertyNode;
+export function hal<P extends Readonly<Record<string, unknown>>>(
+  type: HalFunctionComponent<P>,
+  props: P | null,
+  ...children: readonly HalChild[]
+): HalElement;
+export function hal(
   type:
     | string
     | typeof Fragment
@@ -48,7 +83,9 @@ export function hal(
   }
 
   if (typeof type === "function") {
-    return type({ ...(props ?? {}), children: compactChildren });
+    const element = type({ ...(props ?? {}), children: compactChildren });
+    assertHalElement(element, "Functional component");
+    return element;
   }
 
   switch (type) {
@@ -57,7 +94,7 @@ export function hal(
         kind: "resource",
         props: cleanResourceProps(props),
         children: compactChildren,
-      };
+      } as unknown as ResourceNode;
     case "link":
       assertNoChildren("link", compactChildren);
       return toLinkNode(props);
@@ -235,7 +272,7 @@ function toLinkNode(props: Readonly<Record<string, unknown>> | null): LinkNode {
     kind: "link",
     rel,
     link: { ...link, href } as LinkObject,
-  };
+  } as LinkNode;
 }
 
 const linkExtensionRequirements = new Map<string, readonly string[]>();
@@ -279,7 +316,7 @@ function toEmbeddedNode(
     rel: readString(props, "rel", "embedded.rel"),
     multiple: multipleProp === true,
     children,
-  };
+  } as EmbeddedNode;
 }
 
 function toPropertyNode(
@@ -302,7 +339,7 @@ function toPropertyNode(
     kind: "property",
     name,
     value,
-  };
+  } as PropertyNode;
 }
 
 function cleanResourceProps(
@@ -371,11 +408,11 @@ function flattenChild(child: HalChild, depth = 0): HalNode[] {
     );
   }
 
-  if (child === false || child === null || child === undefined) {
+  if (typeof child === "boolean" || child === null || child === undefined) {
     return [];
   }
 
-  if (!isHalNodeArray(child)) {
+  if (!isHalChildArray(child)) {
     return [child];
   }
 
@@ -433,6 +470,12 @@ function assertJsonValue(
   }
 
   if (typeof value === "object") {
+    if (isHalNode(value)) {
+      throw new Error(
+        `${label} must be JSON-serializable, not a HAL JSX node.`,
+      );
+    }
+
     const proto = Object.getPrototypeOf(value);
     if (proto === null || proto === Object.prototype) {
       for (const [key, item] of Object.entries(value)) {
@@ -449,6 +492,53 @@ function isHalNodeArray(
   value: HalNode | readonly HalNode[] | HalChild,
 ): value is readonly HalNode[] {
   return Array.isArray(value);
+}
+
+function isHalChildArray(value: HalChild): value is readonly HalChild[] {
+  return Array.isArray(value);
+}
+
+function assertHalElement(
+  value: unknown,
+  label: string,
+): asserts value is HalElement {
+  if (isHalNode(value)) {
+    return;
+  }
+
+  if (Array.isArray(value) && value.every(isHalNode)) {
+    return;
+  }
+
+  throw new Error(
+    `${label} must return a HAL JSX element or fragment.`,
+  );
+}
+
+function isHalNode(value: unknown): value is HalNode {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+
+  const candidate = value as Readonly<Record<string, unknown>>;
+  switch (candidate.kind) {
+    case "resource":
+      return typeof candidate.props === "object" &&
+        Array.isArray(candidate.children);
+    case "link":
+      return typeof candidate.rel === "string" &&
+        typeof candidate.link === "object" &&
+        candidate.link !== null &&
+        !Array.isArray(candidate.link);
+    case "embedded":
+      return typeof candidate.rel === "string" &&
+        typeof candidate.multiple === "boolean" &&
+        Array.isArray(candidate.children);
+    case "property":
+      return typeof candidate.name === "string" && "value" in candidate;
+    default:
+      return false;
+  }
 }
 
 function isLinkObjectArray(

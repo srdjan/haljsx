@@ -1,9 +1,14 @@
+/** @jsxRuntime classic */
+/** @jsx hal */
 import {
-  createTypedLink,
   hal,
   href,
-  rel,
   renderHal,
+  ResourceMetadata,
+  WorkflowDefinition,
+  WorkflowStage,
+  WorkflowStages,
+  WorkflowStep,
 } from "../../src/hal/mod.ts";
 import type { HalResource, JsonValue } from "../../src/hal/mod.ts";
 import { assertNever } from "../../src/hal/mod.ts";
@@ -21,8 +26,6 @@ import {
 
 void hal;
 
-const WorkflowLink = createTypedLink("workflow");
-
 export function createOrderWorkflowResource(order: OrderApproval): HalResource {
   const encodedId = encodeURIComponent(order.id);
   return renderHal(
@@ -34,28 +37,27 @@ export function createOrderWorkflowResource(order: OrderApproval): HalResource {
       total={order.total}
       currency={order.currency}
     >
-      <link rel={rel.self()} href={href.of(`/orders/${encodedId}`)} />
-      <link
-        rel="describes"
-        href={href.of("/workflows/order-approval")}
+      <ResourceMetadata
+        self={href.of(`/orders/${encodedId}`)}
+        describes={href.of("/workflows/order-approval")}
       />
       {transitionsFor(order).map(transitionLink)}
       <property name="stateData" value={stateData(order.state)} />
-      <embedded rel="workflow:states" multiple>
+      <WorkflowStages rel="workflow:states">
         {renderStateCatalog()}
-      </embedded>
+      </WorkflowStages>
     </resource>,
   );
 }
 
 export function createWorkflowDefinitionResource(): HalResource {
   return renderHal(
-    <resource id="order-approval" name="Order approval">
-      <link rel={rel.self()} href={href.of("/workflows/order-approval")} />
-      <embedded rel="workflow:states" multiple>
+    <WorkflowDefinition id="order-approval" name="Order approval">
+      <ResourceMetadata self={href.of("/workflows/order-approval")} />
+      <WorkflowStages rel="workflow:states">
         {renderStateCatalog()}
-      </embedded>
-    </resource>,
+      </WorkflowStages>
+    </WorkflowDefinition>,
   );
 }
 
@@ -65,30 +67,34 @@ function renderStateCatalog(): readonly JSX.Element[] {
 
 function renderStateEntry(entry: WorkflowStateEntry): JSX.Element {
   return (
-    <resource $kind="workflow-state" name={entry.tag} terminal={entry.terminal}>
+    <WorkflowStage name={entry.tag} terminal={entry.terminal}>
       {entry.transitions.map(catalogTransitionLink)}
-    </resource>
+    </WorkflowStage>
   );
 }
 
 function transitionLink(transition: Transition): JSX.Element {
-  return WorkflowLink({
-    rel: transition.rel,
-    href: transition.href,
-    method: transition.method,
-    title: transition.title,
-    targetState: transition.targetState,
-  });
+  return (
+    <WorkflowStep
+      rel={transition.rel}
+      href={transition.href}
+      method={transition.method}
+      title={transition.title}
+      targetState={transition.targetState}
+    />
+  );
 }
 
 function catalogTransitionLink(transition: CatalogTransition): JSX.Element {
-  return WorkflowLink({
-    rel: transition.rel,
-    href: transition.href,
-    templated: true,
-    method: transition.method,
-    targetState: transition.targetState,
-  });
+  return (
+    <WorkflowStep
+      rel={transition.rel}
+      href={transition.href}
+      templated
+      method={transition.method}
+      targetState={transition.targetState}
+    />
+  );
 }
 
 function stateData(state: OrderState): JsonValue {

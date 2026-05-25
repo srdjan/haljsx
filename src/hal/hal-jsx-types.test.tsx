@@ -1,4 +1,6 @@
+import { WorkflowStages, WorkflowStep } from "./components.ts";
 import { createTypedLink, hal, href, rel } from "./hal-jsx.ts";
+import type { HalComponentProps } from "./types.ts";
 void hal;
 void rel;
 void href;
@@ -108,6 +110,9 @@ TestLink({
 // Resource without $kind keeps open behavior, including a domain field named 'kind'.
 <resource id="open" anything={42} kind="pikachu" />;
 
+// @ts-expect-error resource attributes must stay JSON-only; JSX belongs in children.
+<resource bad={<link rel="self" href="/" />} />;
+
 // Bounded Suffix: typed wrapper rejects unregistered suffixes.
 TestLink({
   // @ts-expect-error testNs allows only "do" or "undo".
@@ -120,3 +125,60 @@ TestLink({
 // Brand: href.template rejects empty placeholders.
 // @ts-expect-error href.template requires a non-empty placeholder name.
 href.template("/x/{}");
+
+function ComponentWithRequiredProps(
+  props: { readonly id: string; readonly count?: number },
+): JSX.Element {
+  return <resource id={props.id} count={props.count ?? 0} />;
+}
+
+<ComponentWithRequiredProps id="component" count={2} />;
+
+// @ts-expect-error id is required for custom components.
+<ComponentWithRequiredProps />;
+
+// @ts-expect-error count must be a number when provided.
+<ComponentWithRequiredProps id="component" count="two" />;
+
+// @ts-expect-error custom components reject undeclared props.
+<ComponentWithRequiredProps id="component" extra="nope" />;
+
+function ComponentWithChildren(
+  props: HalComponentProps<{ readonly id: string }>,
+): JSX.Element {
+  return <resource id={props.id}>{props.children}</resource>;
+}
+
+<ComponentWithChildren id="parent">
+  <link rel="self" href="/parent" />
+</ComponentWithChildren>;
+
+<WorkflowStep
+  rel="workflow:approve"
+  href={href.of("/orders/1/approve")}
+  method="POST"
+  targetState="approved"
+/>;
+
+<WorkflowStep
+  // @ts-expect-error workflow step rels must use the workflow CURIE prefix.
+  rel="order:approve"
+  href={href.of("/orders/1/approve")}
+  method="POST"
+  targetState="approved"
+/>;
+
+<WorkflowStep
+  rel="workflow:approve"
+  href={href.of("/orders/1/approve")}
+  // @ts-expect-error workflow step method is a bounded HTTP method union.
+  method="TRACE"
+  targetState="approved"
+/>;
+
+<WorkflowStages rel="workflow:states">
+  <resource id="submitted" />
+</WorkflowStages>;
+
+// @ts-expect-error workflow stage collection rels must use the workflow CURIE prefix.
+<WorkflowStages rel="states" />;

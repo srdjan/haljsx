@@ -152,37 +152,54 @@ export type PropertyProps = {
   readonly children?: never;
 };
 
+type HalNodeBrand = {
+  // Type-only brand: prevents HAL JSX internals from being accepted as JSON
+  // resource attributes while keeping runtime node objects plain.
+  readonly __halNodeBrand: { readonly value: unique symbol };
+};
+
 export type ResourceNode = {
   readonly kind: "resource";
   readonly props: Readonly<Record<string, JsonValue>>;
   readonly children: readonly HalNode[];
-};
+} & HalNodeBrand;
 
 export type LinkNode = {
   readonly kind: "link";
   readonly rel: string;
   readonly link: LinkObject;
-};
+} & HalNodeBrand;
 
 export type EmbeddedNode = {
   readonly kind: "embedded";
   readonly rel: string;
   readonly multiple: boolean;
   readonly children: readonly HalNode[];
-};
+} & HalNodeBrand;
 
 export type PropertyNode = {
   readonly kind: "property";
   readonly name: string;
   readonly value: JsonValue;
-};
+} & HalNodeBrand;
 
 export type HalNode = ResourceNode | LinkNode | EmbeddedNode | PropertyNode;
-export type HalChild = HalNode | readonly HalNode[] | false | null | undefined;
+export type HalElement = HalNode | readonly HalNode[];
+export type HalChild =
+  | HalElement
+  | readonly HalChild[]
+  | boolean
+  | null
+  | undefined;
+export type HalComponentProps<P = Readonly<Record<string, never>>> =
+  & P
+  & {
+    readonly children?: HalChild;
+  };
 
-export type HalFunctionComponent<P = Readonly<Record<string, unknown>>> = (
-  props: P,
-) => HalNode | readonly HalNode[];
+export type HalFunctionComponent<P = Readonly<Record<string, never>>> = (
+  props: HalComponentProps<P>,
+) => HalElement;
 
 export function assertNever(value: never, label = "value"): never {
   throw new Error(`Unhandled ${label}: ${JSON.stringify(value)}`);
@@ -190,10 +207,17 @@ export function assertNever(value: never, label = "value"): never {
 
 declare global {
   namespace JSX {
-    type Element = HalNode | readonly HalNode[];
-    // deno-lint-ignore no-explicit-any
-    type ElementType = keyof IntrinsicElements | HalFunctionComponent<any>;
+    type Element = HalElement;
+    type ElementType =
+      | keyof IntrinsicElements
+      // deno-lint-ignore no-explicit-any
+      | ((props: any) => Element)
+      | symbol;
     type LibraryManagedAttributes<_C, P> = P;
+
+    interface IntrinsicAttributes {
+      readonly key?: string | number;
+    }
 
     interface IntrinsicElements {
       readonly resource: ResourceProps;

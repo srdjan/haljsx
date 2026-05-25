@@ -25,6 +25,14 @@ Advance the workflow:
 curl -X POST http://localhost:8000/orders/ord_123/approve
 ```
 
+Inspect and execute the higher-level approval workflow case:
+
+```sh
+curl -X GET http://localhost:8000/workflows/order-approval/cases/ord_123
+curl -X POST http://localhost:8000/workflows/order-approval/cases/ord_123/approve \
+  -H 'idempotency-key: demo-approval-1'
+```
+
 Reject with a reason:
 
 ```sh
@@ -35,17 +43,18 @@ curl -X POST http://localhost:8000/orders/ord_123/reject \
 
 ## The Library
 
-`src/hal/` is the entire library. It has no knowledge of any example - it just
-provides:
+`src/hal/` is the HAL rendering library. It has no knowledge of any example - it
+just provides:
 
 - `hal` and `Fragment`, the JSX factory and fragment marker.
 - `renderHal(node)` to convert a `<resource>` tree into a HAL JSON document.
 - `renderHalStrict(node)` for opt-in stable array relation values.
 - Reusable functional components: `ResourceMetadata`, `PaginationLinks`,
-  `WorkflowDefinition`, `WorkflowStages`, `WorkflowStage`, `WorkflowStep`,
-  `WorkflowExitInvariants` (container), `WorkflowExitInvariant` (entry, must be
-  used inside `WorkflowExitInvariants`), and `KindedProperty` (project a
-  discriminated-union value into a single `<property>`).
+  `WorkflowDefinition`, `WorkflowCase`, `WorkflowSubjects`, `WorkflowSubject`,
+  `WorkflowInvariants`, `WorkflowInvariant`, `WorkflowSagaSteps`,
+  `WorkflowSagaStep`, `WorkflowStages`, `WorkflowStage`, `WorkflowStep`,
+  `WorkflowExitInvariants` / `WorkflowExitInvariant`, and `KindedProperty`
+  (project a discriminated-union value into a single `<property>`).
 - `rel`, `href`, `mediaType` smart constructors that return branded values
   (`Rel<R>`, `Href<H>`, `TemplatedHref<Vars, H>`, `MediaType<M>`).
 - `createTypedLink(prefix)` returns a wrapper component that requires the
@@ -151,12 +160,17 @@ repeated rels, `<property>` for arrays, and embedded resources. Run with
 
 A worked example of a domain-driven HAL service:
 
-- `domain.ts`, `state-graph.ts`, `machine.ts` - the pure workflow model.
-  `applyTransition` is decoupled from JSX rendering.
+- `domain.ts`, `state-graph.ts`, `machine.ts`, `resource-machines.ts` - pure
+  resource state machines. `applyTransition` and the payment/inventory
+  transitions are decoupled from JSX rendering.
+- `approval-workflow-service.ts` - workflow-as-saga orchestration across order,
+  payment, and inventory. It persists saga steps, checks cross-resource
+  invariants, handles idempotent approval commands, and compensates successful
+  steps in reverse order on failure.
 - `workflow-read-model.ts` - derives transition links and workflow catalog data
   from the state graph for rendering.
-- `render.tsx` - turns an `OrderApproval` read model into a HAL resource using
-  the library.
+- `render.tsx` - turns order resources, workflow definitions, and workflow case
+  snapshots into HAL resources using the library.
 - `service.ts` - application service that owns store/clock usage, persistence,
   and per-order transition locking.
 - `cli.tsx` - prints the example workflow document. Run with
@@ -190,6 +204,10 @@ Routes exposed by `main.ts`:
 - `POST /orders/ord_123/approve` advances from `submitted` to `approved`.
 - `POST /orders/ord_123/reject` advances from `submitted` to `rejected`.
 - `GET /workflows/order-approval` returns the workflow definition.
+- `GET /workflows/order-approval/cases/ord_123` returns the cross-resource
+  workflow case, subjects, invariants, and saga step state.
+- `POST /workflows/order-approval/cases/ord_123/approve` runs the approval saga
+  across order, payment, and inventory.
 
 ## Project Layout
 
@@ -201,11 +219,19 @@ Routes exposed by `main.ts`:
 │   ├── showcase.tsx
 │   └── order-approval/
 │       ├── adapters/
+│       │   ├── in-memory-inventory-store.ts
+│       │   ├── in-memory-payment-store.ts
 │       │   ├── in-memory-store.ts
+│       │   ├── in-memory-workflow-case-store.ts
 │       │   └── system-clock.ts
 │       ├── ports/
 │       │   ├── clock.ts
-│       │   └── order-store.ts
+│       │   ├── inventory-store.ts
+│       │   ├── payment-store.ts
+│       │   ├── order-store.ts
+│       │   └── workflow-case-store.ts
+│       ├── approval-workflow-service.test.ts
+│       ├── approval-workflow-service.ts
 │       ├── cli.tsx
 │       ├── domain.ts
 │       ├── fixtures.ts
@@ -213,6 +239,7 @@ Routes exposed by `main.ts`:
 │       ├── machine.ts
 │       ├── main.ts
 │       ├── render.tsx
+│       ├── resource-machines.ts
 │       ├── server.test.ts
 │       ├── server.tsx
 │       ├── service.test.ts
@@ -220,14 +247,19 @@ Routes exposed by `main.ts`:
 │       ├── state-graph.ts
 │       └── workflow-read-model.ts
 └── src/
-    └── hal/
-        ├── brands.ts
-        ├── components.test.tsx
-        ├── components.ts
-        ├── hal-jsx-types.test.tsx
-        ├── hal-jsx.test.tsx
-        ├── hal-jsx.ts
+    ├── hal/
+    │   ├── brands.ts
+    │   ├── components.test.tsx
+    │   ├── components.ts
+    │   ├── hal-jsx-types.test.tsx
+    │   ├── hal-jsx.test.tsx
+    │   ├── hal-jsx.ts
+    │   ├── mod.ts
+    │   └── types.ts
+    └── workflow/
         ├── mod.ts
+        ├── saga.test.ts
+        ├── saga.ts
         └── types.ts
 ```
 
@@ -239,7 +271,7 @@ Routes exposed by `main.ts`:
 ```sh
 deno task dev        # start the order-approval HTTP server on port 8000
 deno task check      # typecheck every file
-deno task test       # run all 75 tests
+deno task test       # run all 85 tests
 deno task showcase   # print the HAL feature showcase document
 deno task workflow   # print the order-approval workflow document
 deno task verify     # fmt check + lint + check + test + showcase + workflow

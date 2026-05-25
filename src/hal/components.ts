@@ -13,6 +13,26 @@ import type {
 
 declare module "./types.ts" {
   interface HalResourceRegistry {
+    readonly "workflow-case": {
+      readonly status: string;
+    };
+    readonly "workflow-subject": {
+      readonly resourceKind: string;
+      readonly state?: JsonValue;
+    };
+    readonly "workflow-invariant": {
+      readonly scope: "resource" | "cross-resource" | "saga";
+      readonly satisfied: boolean;
+      readonly detail?: string;
+    };
+    readonly "workflow-saga-step": {
+      readonly status: string;
+      readonly detail?: string;
+      readonly startedAt?: string;
+      readonly completedAt?: string;
+      readonly failedAt?: string;
+      readonly compensatedAt?: string;
+    };
     readonly "workflow-state": {
       readonly terminal: boolean;
     };
@@ -84,6 +104,62 @@ export function WorkflowDefinition(
   );
 }
 
+export type WorkflowCaseProps = HalComponentProps<{
+  readonly id: string;
+  readonly status: string;
+  readonly name?: string;
+}>;
+
+export function WorkflowCase(props: WorkflowCaseProps): HalElement {
+  return hal(
+    "resource",
+    {
+      $kind: "workflow-case",
+      id: props.id,
+      status: props.status,
+      ...(props.name === undefined ? {} : { name: props.name }),
+    },
+    ...componentChildren(props.children),
+  );
+}
+
+export type WorkflowSubjectsProps = HalComponentProps<{
+  readonly rel?: `workflow:${string}`;
+}>;
+
+export function WorkflowSubjects(props: WorkflowSubjectsProps): HalElement {
+  const entries = flattenNodes(props.children);
+  if (entries.length === 0) {
+    return hal(Fragment, null);
+  }
+  return hal(
+    "embedded",
+    { rel: props.rel ?? "workflow:subjects", multiple: true },
+    ...entries,
+  );
+}
+
+export type WorkflowSubjectProps = HalComponentProps<{
+  readonly id: string;
+  readonly resourceKind: string;
+  readonly href?: HrefValue;
+  readonly state?: JsonValue;
+}>;
+
+export function WorkflowSubject(props: WorkflowSubjectProps): HalElement {
+  return hal(
+    "resource",
+    {
+      $kind: "workflow-subject",
+      id: props.id,
+      resourceKind: props.resourceKind,
+      ...(props.state === undefined ? {} : { state: props.state }),
+    },
+    linkOrNull("self", props.href),
+    ...componentChildren(props.children),
+  );
+}
+
 export type WorkflowStagesProps = HalComponentProps<{
   readonly rel?: `workflow:${string}`;
 }>;
@@ -146,6 +222,98 @@ export function WorkflowStep<TargetState extends string = string>(
     ...(props.title === undefined ? {} : { title: props.title }),
     ...(props.templated === undefined ? {} : { templated: props.templated }),
   });
+}
+
+export type WorkflowInvariantsProps = HalComponentProps<{
+  readonly rel?: `workflow:${string}`;
+}>;
+
+export function WorkflowInvariants(
+  props: WorkflowInvariantsProps,
+): HalElement {
+  const entries = flattenNodes(props.children);
+  if (entries.length === 0) {
+    return hal(Fragment, null);
+  }
+  return hal(
+    "embedded",
+    { rel: props.rel ?? "workflow:invariants", multiple: true },
+    ...entries,
+  );
+}
+
+export type WorkflowInvariantProps = HalComponentProps<{
+  readonly name: string;
+  readonly scope: "resource" | "cross-resource" | "saga";
+  readonly satisfied: boolean;
+  readonly detail?: string;
+}>;
+
+export function WorkflowInvariant(
+  props: WorkflowInvariantProps,
+): HalElement {
+  return hal(
+    "resource",
+    {
+      $kind: "workflow-invariant",
+      name: props.name,
+      scope: props.scope,
+      satisfied: props.satisfied,
+      ...(props.detail === undefined ? {} : { detail: props.detail }),
+    },
+    ...componentChildren(props.children),
+  );
+}
+
+export type WorkflowSagaStepsProps = HalComponentProps<{
+  readonly rel?: `workflow:${string}`;
+}>;
+
+export function WorkflowSagaSteps(
+  props: WorkflowSagaStepsProps,
+): HalElement {
+  const entries = flattenNodes(props.children);
+  if (entries.length === 0) {
+    return hal(Fragment, null);
+  }
+  return hal(
+    "embedded",
+    { rel: props.rel ?? "workflow:saga-steps", multiple: true },
+    ...entries,
+  );
+}
+
+export type WorkflowSagaStepProps = HalComponentProps<{
+  readonly name: string;
+  readonly status: string;
+  readonly detail?: string;
+  readonly startedAt?: string;
+  readonly completedAt?: string;
+  readonly failedAt?: string;
+  readonly compensatedAt?: string;
+}>;
+
+export function WorkflowSagaStep(
+  props: WorkflowSagaStepProps,
+): HalElement {
+  return hal(
+    "resource",
+    {
+      $kind: "workflow-saga-step",
+      name: props.name,
+      status: props.status,
+      ...(props.detail === undefined ? {} : { detail: props.detail }),
+      ...(props.startedAt === undefined ? {} : { startedAt: props.startedAt }),
+      ...(props.completedAt === undefined
+        ? {}
+        : { completedAt: props.completedAt }),
+      ...(props.failedAt === undefined ? {} : { failedAt: props.failedAt }),
+      ...(props.compensatedAt === undefined
+        ? {}
+        : { compensatedAt: props.compensatedAt }),
+    },
+    ...componentChildren(props.children),
+  );
 }
 
 export type WorkflowExitInvariantsProps = HalComponentProps<{

@@ -1,8 +1,17 @@
 import { assert, assertEquals, assertThrows } from "@std/assert";
+import { createApprovalWorkflowService } from "./approval-workflow-service.ts";
 import type { OrderApproval } from "./domain.ts";
-import { exampleOrder } from "./fixtures.ts";
+import {
+  exampleInventory,
+  exampleOrder,
+  examplePayment,
+  exampleWorkflowCase,
+} from "./fixtures.ts";
 import type { Clock } from "./ports/clock.ts";
+import { createInMemoryInventoryStore } from "./adapters/in-memory-inventory-store.ts";
 import { createInMemoryOrderStore } from "./adapters/in-memory-store.ts";
+import { createInMemoryPaymentStore } from "./adapters/in-memory-payment-store.ts";
+import { createInMemoryWorkflowCaseStore } from "./adapters/in-memory-workflow-case-store.ts";
 import { parsePort } from "./main.ts";
 import { createHandler } from "./server.tsx";
 import { createOrderWorkflowService } from "./service.ts";
@@ -14,6 +23,26 @@ function freshHandler(seed: readonly OrderApproval[] = [exampleOrder]) {
     service: createOrderWorkflowService({
       clock: fixedClock,
       store: createInMemoryOrderStore(seed),
+    }),
+  });
+}
+
+function freshWorkflowHandler() {
+  const orders = createInMemoryOrderStore([exampleOrder]);
+  const payments = createInMemoryPaymentStore([examplePayment]);
+  const inventory = createInMemoryInventoryStore([exampleInventory]);
+  const workflowCases = createInMemoryWorkflowCaseStore([exampleWorkflowCase]);
+  return createHandler({
+    service: createOrderWorkflowService({
+      clock: fixedClock,
+      store: orders,
+    }),
+    approvalService: createApprovalWorkflowService({
+      clock: fixedClock,
+      orders,
+      payments,
+      inventory,
+      workflowCases,
     }),
   });
 }
@@ -161,6 +190,80 @@ Deno.test("api root renders via JSX engine", async () => {
   assertEquals(body.service, "hal-json-jsx-prototype");
   assert(body._links.self !== undefined);
   assert(body._links["describes"] !== undefined);
+  assert(body._links["workflow:case"] !== undefined);
+});
+
+Deno.test("workflow case route exposes cross-resource state", async () => {
+  const handler = freshWorkflowHandler();
+  const response = await handler(
+    new Request("http://localhost/workflows/order-approval/cases/ord_123"),
+  );
+
+  assertEquals(response.status, 200);
+  const body = await response.json();
+  assertEquals(body.id, "ord_123");
+  assertEquals(body.status, "running");
+  assertEquals(body._links["workflow:approve"].targetState, "completed");
+  assertEquals(body._embedded["workflow:subjects"].length, 3);
+  assertEquals(body._embedded["workflow:saga-steps"].length, 3);
+});
+
+Deno.test("workflow approval route completes the cross-resource saga", async () => {
+  const handler = freshWorkflowHandler();
+  const response = await handler(
+    new Request(
+      "http://localhost/workflows/order-approval/cases/ord_123/approve",
+      {
+        method: "POST",
+        headers: { "idempotency-key": "server-key-1" },
+      },
+    ),
+  );
+
+  assertEquals(response.status, 200);
+  const body = await response.json();
+  assertEquals(body.status, "completed");
+  assertEquals(body._links["workflow:approve"], undefined);
+  assertEquals(
+    body._embedded["workflow:saga-steps"].map((
+      step: { readonly status: string },
+    ) => step.status),
+    ["succeeded", "succeeded", "succeeded"],
+  );
+});
+
+Deno.test("approval POST with non-JSON content-type returns 415", async () => {
+  const handler = freshWorkflowHandler();
+  const response = await handler(
+    new Request(
+      "http://localhost/workflows/order-approval/cases/ord_123/approve",
+      {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: "irrelevant",
+      },
+    ),
+  );
+  assertEquals(response.status, 415);
+});
+
+Deno.test("approval POST treats an empty idempotency-key header as missing", async () => {
+  const handler = freshWorkflowHandler();
+  const first = await handler(
+    new Request(
+      "http://localhost/workflows/order-approval/cases/ord_123/approve",
+      { method: "POST", headers: { "idempotency-key": "   " } },
+    ),
+  );
+  assertEquals(first.status, 200);
+  const body = await first.json();
+  assertEquals(body.status, "completed");
+  assertEquals(
+    body.processedCommandKeys === undefined ||
+      (Array.isArray(body.processedCommandKeys) &&
+        body.processedCommandKeys.length === 0),
+    true,
+  );
 });
 
 Deno.test("415 even when Content-Length is 0 but Content-Type is not JSON", async () => {

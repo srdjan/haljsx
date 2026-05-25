@@ -5,12 +5,19 @@ import {
   KindedProperty,
   PaginationLinks,
   ResourceMetadata,
+  WorkflowCase,
   WorkflowDefinition,
   WorkflowExitInvariant,
   WorkflowExitInvariants,
+  WorkflowInvariant,
+  WorkflowInvariants,
+  WorkflowSagaStep,
+  WorkflowSagaSteps,
   WorkflowStage,
   WorkflowStages,
   WorkflowStep,
+  WorkflowSubject,
+  WorkflowSubjects,
 } from "./components.ts";
 import { hal, renderHal, renderHalStrict } from "./hal-jsx.ts";
 import type { JsonValue } from "./types.ts";
@@ -109,6 +116,53 @@ Deno.test("WorkflowStep renders a typed link with method + targetState", () => {
       targetState: "approved",
       title: "Approve order",
     },
+  ]);
+});
+
+Deno.test("WorkflowCase renders subjects, invariants and saga steps", () => {
+  const result = renderHalStrict(
+    <WorkflowCase id="ord_123" status="running" name="Order approval">
+      <WorkflowSubjects>
+        <WorkflowSubject
+          id="ord_123"
+          resourceKind="order-approval"
+          href="/orders/ord_123"
+          state="submitted"
+        />
+      </WorkflowSubjects>
+      <WorkflowInvariants>
+        <WorkflowInvariant
+          name="payment-matches-order"
+          scope="cross-resource"
+          satisfied
+        />
+      </WorkflowInvariants>
+      <WorkflowSagaSteps>
+        <WorkflowSagaStep name="authorize-payment" status="pending" />
+      </WorkflowSagaSteps>
+    </WorkflowCase>,
+  );
+
+  assertEquals(result.id, "ord_123");
+  assertEquals(result.status, "running");
+  assertEquals(result.name, "Order approval");
+  assertEquals(result._embedded?.["workflow:subjects"], [
+    {
+      id: "ord_123",
+      resourceKind: "order-approval",
+      state: "submitted",
+      _links: { self: [{ href: "/orders/ord_123" }] },
+    },
+  ]);
+  assertEquals(result._embedded?.["workflow:invariants"], [
+    {
+      name: "payment-matches-order",
+      scope: "cross-resource",
+      satisfied: true,
+    },
+  ]);
+  assertEquals(result._embedded?.["workflow:saga-steps"], [
+    { name: "authorize-payment", status: "pending" },
   ]);
 });
 

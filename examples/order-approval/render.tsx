@@ -7,14 +7,22 @@ import {
   KindedProperty,
   renderHal,
   ResourceMetadata,
+  WorkflowCase,
   WorkflowDefinition,
+  WorkflowInvariant,
+  WorkflowInvariants,
+  WorkflowSagaStep,
+  WorkflowSagaSteps,
   WorkflowStage,
   WorkflowStages,
   WorkflowStep,
+  WorkflowSubject,
+  WorkflowSubjects,
 } from "../../src/hal/mod.ts";
 import type { HalResource, JsonValue } from "../../src/hal/mod.ts";
 import { assertNever } from "../../src/hal/mod.ts";
 import type {
+  ApprovalWorkflowSnapshot,
   CatalogTransition,
   OrderApproval,
   OrderState,
@@ -34,6 +42,12 @@ export function createOrderWorkflowResource(order: OrderApproval): HalResource {
 
 export function createWorkflowDefinitionResource(): HalResource {
   return renderHal(<WorkflowDefinitionResource />);
+}
+
+export function createApprovalWorkflowCaseResource(
+  snapshot: ApprovalWorkflowSnapshot,
+): HalResource {
+  return renderHal(<ApprovalWorkflowCaseResource snapshot={snapshot} />);
 }
 
 function OrderResource(
@@ -77,6 +91,87 @@ function WorkflowDefinitionResource(
         <StateCatalog />
       </WorkflowStages>
     </WorkflowDefinition>
+  );
+}
+
+function ApprovalWorkflowCaseResource(
+  { snapshot }: {
+    readonly snapshot: ApprovalWorkflowSnapshot;
+    readonly children?: never;
+  },
+): JSX.Element {
+  const encodedId = encodeURIComponent(snapshot.caseState.id);
+  return (
+    <WorkflowCase
+      id={snapshot.caseState.id}
+      name="Order approval"
+      status={snapshot.caseState.status}
+    >
+      <ResourceMetadata
+        self={href.of(`/workflows/order-approval/cases/${encodedId}`)}
+        describes={href.of("/workflows/order-approval")}
+      />
+      {snapshot.caseState.status === "completed" ? null : (
+        <WorkflowStep
+          rel="workflow:approve"
+          href={href.of(`/workflows/order-approval/cases/${encodedId}/approve`)}
+          method="POST"
+          targetState="completed"
+          title="Approve order workflow"
+        />
+      )}
+      <WorkflowSubjects>
+        <WorkflowSubject
+          id={snapshot.order.id}
+          resourceKind="order-approval"
+          href={href.of(`/orders/${encodeURIComponent(snapshot.order.id)}`)}
+          state={snapshot.order.state.tag}
+        />
+        <WorkflowSubject
+          id={snapshot.payment.id}
+          resourceKind="payment-authorization"
+          state={snapshot.payment.state.tag}
+        />
+        <WorkflowSubject
+          id={snapshot.inventory.id}
+          resourceKind="inventory-reservation"
+          state={snapshot.inventory.state.tag}
+        />
+      </WorkflowSubjects>
+      <WorkflowInvariants>
+        {snapshot.invariants.map((invariant) => (
+          <WorkflowInvariant
+            name={invariant.name}
+            scope={invariant.scope}
+            satisfied={invariant.satisfied}
+            {...(invariant.detail === undefined
+              ? {}
+              : { detail: invariant.detail })}
+          />
+        ))}
+      </WorkflowInvariants>
+      <WorkflowSagaSteps>
+        {snapshot.caseState.steps.map((step) => (
+          <WorkflowSagaStep
+            name={step.name}
+            status={step.status}
+            {...(step.detail === undefined ? {} : { detail: step.detail })}
+            {...(step.startedAt === undefined
+              ? {}
+              : { startedAt: step.startedAt })}
+            {...(step.completedAt === undefined
+              ? {}
+              : { completedAt: step.completedAt })}
+            {...(step.failedAt === undefined
+              ? {}
+              : { failedAt: step.failedAt })}
+            {...(step.compensatedAt === undefined
+              ? {}
+              : { compensatedAt: step.compensatedAt })}
+          />
+        ))}
+      </WorkflowSagaSteps>
+    </WorkflowCase>
   );
 }
 

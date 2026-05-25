@@ -1,4 +1,5 @@
 import type { Href, Rel, TemplatedHref } from "../../src/hal/mod.ts";
+import type { SagaCase, SagaStepRecord } from "../../src/workflow/mod.ts";
 import type { TransitionName } from "./state-graph.ts";
 
 export type OrderState =
@@ -23,6 +24,76 @@ export type OrderApproval = {
   readonly total: number;
   readonly currency: string;
   readonly state: OrderState;
+};
+
+export type PaymentState =
+  | { readonly tag: "pending" }
+  | { readonly tag: "authorized"; readonly authorizedAt: string }
+  | {
+    readonly tag: "voided";
+    readonly voidedAt: string;
+    readonly reason: string;
+  };
+
+export type PaymentAuthorization = {
+  readonly id: string;
+  readonly orderId: string;
+  readonly amount: number;
+  readonly currency: string;
+  readonly state: PaymentState;
+};
+
+export type InventoryState =
+  | { readonly tag: "pending" }
+  | { readonly tag: "reserved"; readonly reservedAt: string }
+  | {
+    readonly tag: "released";
+    readonly releasedAt: string;
+    readonly reason: string;
+  };
+
+export type InventoryReservation = {
+  readonly id: string;
+  readonly orderId: string;
+  readonly sku: string;
+  readonly quantity: number;
+  readonly availableQuantity: number;
+  readonly state: InventoryState;
+};
+
+export type ApprovalSagaStepName =
+  | "authorize-payment"
+  | "reserve-inventory"
+  | "approve-order";
+
+export const approvalSagaStepNames: readonly ApprovalSagaStepName[] = [
+  "authorize-payment",
+  "reserve-inventory",
+  "approve-order",
+];
+
+export type ApprovalWorkflowCase =
+  & SagaCase<ApprovalSagaStepName>
+  & {
+    readonly orderId: string;
+    readonly paymentId: string;
+    readonly inventoryId: string;
+    readonly processedCommandKeys: readonly string[];
+  };
+
+export type WorkflowInvariant = {
+  readonly name: string;
+  readonly scope: "resource" | "cross-resource" | "saga";
+  readonly satisfied: boolean;
+  readonly detail?: string;
+};
+
+export type ApprovalWorkflowSnapshot = {
+  readonly caseState: ApprovalWorkflowCase;
+  readonly order: OrderApproval;
+  readonly payment: PaymentAuthorization;
+  readonly inventory: InventoryReservation;
+  readonly invariants: readonly WorkflowInvariant[];
 };
 
 export type TransitionCommand = {
@@ -54,3 +125,45 @@ export type TransitionResult =
     readonly order: OrderApproval;
     readonly command: TransitionCommand;
   };
+
+export type PaymentTransitionResult =
+  | { readonly tag: "transitioned"; readonly payment: PaymentAuthorization }
+  | {
+    readonly tag: "invalid-payment-transition";
+    readonly payment: PaymentAuthorization;
+  };
+
+export type InventoryTransitionResult =
+  | {
+    readonly tag: "transitioned";
+    readonly inventory: InventoryReservation;
+  }
+  | {
+    readonly tag: "invalid-inventory-transition";
+    readonly inventory: InventoryReservation;
+    readonly detail: string;
+  };
+
+export function createApprovalWorkflowCase(
+  id: string,
+  refs: {
+    readonly orderId: string;
+    readonly paymentId: string;
+    readonly inventoryId: string;
+  },
+): ApprovalWorkflowCase {
+  return {
+    id,
+    status: "running",
+    steps: approvalSagaStepNames.map((
+      name,
+    ): SagaStepRecord<ApprovalSagaStepName> => ({
+      name,
+      status: "pending",
+    })),
+    orderId: refs.orderId,
+    paymentId: refs.paymentId,
+    inventoryId: refs.inventoryId,
+    processedCommandKeys: [],
+  };
+}

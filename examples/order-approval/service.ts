@@ -1,3 +1,5 @@
+import type { KeyedLock } from "../../src/workflow/mod.ts";
+import { createKeyedLock } from "../../src/workflow/mod.ts";
 import type {
   OrderApproval,
   TransitionCommand,
@@ -11,6 +13,7 @@ import type { OrderStore } from "./ports/order-store.ts";
 export type OrderWorkflowServiceCaps = {
   readonly store: OrderStore;
   readonly clock: Clock;
+  readonly orderLock?: KeyedLock;
 };
 
 export type TransitionRequest = {
@@ -42,14 +45,7 @@ export type OrderWorkflowService = {
 export function createOrderWorkflowService(
   caps: OrderWorkflowServiceCaps,
 ): OrderWorkflowService {
-  const transitionLocks = new Map<string, Promise<unknown>>();
-
-  const withOrderLock = <T>(id: string, fn: () => Promise<T>): Promise<T> => {
-    const prev = transitionLocks.get(id) ?? Promise.resolve();
-    const next = prev.then(fn, fn);
-    transitionLocks.set(id, next.catch(() => undefined));
-    return next;
-  };
+  const orderLock = caps.orderLock ?? createKeyedLock();
 
   const getOrder = async (id: string): Promise<GetOrderResult> => {
     const order = await caps.store.get(id);
@@ -61,7 +57,7 @@ export function createOrderWorkflowService(
   const transitionOrder = (
     request: TransitionRequest,
   ): Promise<ServiceTransitionResult> =>
-    withOrderLock(request.id, () => applyAndSaveTransition(caps, request));
+    orderLock.withLock(request.id, () => applyAndSaveTransition(caps, request));
 
   return { getOrder, transitionOrder };
 }

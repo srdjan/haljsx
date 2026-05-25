@@ -5,8 +5,14 @@ import type {
   JsonValue,
 } from "../../src/hal/types.ts";
 import { assertNever } from "../../src/hal/types.ts";
-import type { TransitionName } from "./domain.ts";
+import type {
+  ApprovalWorkflowCommandResult,
+  ApprovalWorkflowService,
+  GetApprovalWorkflowCaseResult,
+} from "./approval-workflow-service.ts";
+import type { ApprovalWorkflowSnapshot, TransitionName } from "./domain.ts";
 import {
+  createApprovalWorkflowCaseResource,
   createOrderWorkflowResource,
   createWorkflowDefinitionResource,
 } from "./render.tsx";
@@ -21,6 +27,7 @@ void hal;
 
 export type ServerCaps = {
   readonly service: OrderWorkflowService;
+  readonly approvalService?: ApprovalWorkflowService;
 };
 
 type CommandParseResult =
@@ -34,6 +41,12 @@ export function createHandler(caps: ServerCaps): Handler {
     const url = new URL(request.url);
     const orderMatch = /^\/orders\/([^/]+)$/.exec(url.pathname);
     const transitionMatch = /^\/orders\/([^/]+)\/([^/]+)$/.exec(url.pathname);
+    const workflowCaseMatch = /^\/workflows\/order-approval\/cases\/([^/]+)$/
+      .exec(url.pathname);
+    const workflowApproveMatch =
+      /^\/workflows\/order-approval\/cases\/([^/]+)\/approve$/.exec(
+        url.pathname,
+      );
 
     if (request.method === "GET" && url.pathname === "/") {
       return halJson(createApiRootResource());
@@ -43,6 +56,41 @@ export function createHandler(caps: ServerCaps): Handler {
       request.method === "GET" && url.pathname === "/workflows/order-approval"
     ) {
       return halJson(createWorkflowDefinitionResource());
+    }
+
+    if (
+      request.method === "GET" && workflowCaseMatch?.[1] !== undefined
+    ) {
+      return getApprovalWorkflowCase(
+        caps,
+        decodeURIComponent(workflowCaseMatch[1]),
+      );
+    }
+
+    if (
+      request.method === "POST" && workflowApproveMatch?.[1] !== undefined
+    ) {
+      return postApprovalWorkflowCase(
+        caps,
+        request,
+        decodeURIComponent(workflowApproveMatch[1]),
+      );
+    }
+
+    if (workflowApproveMatch?.[1] !== undefined && request.method !== "POST") {
+      return problem(
+        405,
+        "Method not allowed",
+        `Workflow approval routes accept POST only (got ${request.method}).`,
+      );
+    }
+
+    if (workflowCaseMatch?.[1] !== undefined && request.method !== "GET") {
+      return problem(
+        405,
+        "Method not allowed",
+        `Workflow case resources accept GET only (got ${request.method}).`,
+      );
     }
 
     if (request.method === "GET" && orderMatch?.[1] !== undefined) {
@@ -99,6 +147,149 @@ async function getOrder(caps: ServerCaps, id: string): Promise<Response> {
   }
 
   return halJson(createOrderWorkflowResource(result.order));
+}
+
+async function getApprovalWorkflowCase(
+  caps: ServerCaps,
+  id: string,
+): Promise<Response> {
+  if (caps.approvalService === undefined) {
+    return problem(
+      503,
+      "Workflow service unavailable",
+      "Approval workflow case routes are not configured.",
+    );
+  }
+
+  return respondToGetApprovalWorkflowCase(
+    await caps.approvalService.getCase(id),
+  );
+}
+
+async function postApprovalWorkflowCase(
+  caps: ServerCaps,
+  request: Request,
+  id: string,
+): Promise<Response> {
+  if (caps.approvalService === undefined) {
+    return problem(
+      503,
+      "Workflow service unavailable",
+      "Approval workflow case routes are not configured.",
+    );
+  }
+
+  const contentType = request.headers.get("content-type") ?? "";
+  if (contentType.length > 0 && !contentType.includes("application/json")) {
+    return problem(
+      415,
+      "Unsupported media type",
+      "Approval commands accept no body or a JSON body only.",
+    );
+  }
+
+  return respondToApprovalWorkflowCommand(
+    await caps.approvalService.approveCase(
+      optionalIdempotencyKey(id, request.headers.get("idempotency-key")),
+    ),
+  );
+}
+
+function optionalIdempotencyKey(
+  id: string,
+  idempotencyKey: string | null,
+): { readonly id: string; readonly idempotencyKey?: string } {
+  if (idempotencyKey === null) {
+    return { id };
+  }
+  const trimmed = idempotencyKey.trim();
+  if (trimmed.length === 0) {
+    return { id };
+  }
+  return { id, idempotencyKey: trimmed };
+}
+
+function respondToGetApprovalWorkflowCase(
+  result: GetApprovalWorkflowCaseResult,
+): Response {
+  switch (result.tag) {
+    case "found":
+      return halJson(createApprovalWorkflowCaseResource(result.snapshot));
+    case "workflow-case-not-found":
+      return problem(
+        404,
+        "Workflow case not found",
+        `Workflow case ${result.id} does not exist.`,
+      );
+    case "workflow-resource-not-found":
+      return problem(
+        404,
+        "Workflow resource not found",
+        `${result.resource} ${result.id} referenced by the workflow case does not exist.`,
+      );
+    default:
+      return assertNever(result, "workflow case result");
+  }
+}
+
+function respondToApprovalWorkflowCommand(
+  result: ApprovalWorkflowCommandResult,
+): Response {
+  switch (result.tag) {
+    case "completed":
+    case "idempotent-replay":
+      return halJson(createApprovalWorkflowCaseResource(result.snapshot));
+    case "compensated":
+      return problem(
+        409,
+        "Workflow compensated",
+        result.detail,
+        createWorkflowProblemDetails(result.snapshot),
+      );
+    case "compensation-failed":
+      return problem(
+        503,
+        "Workflow compensation failed",
+        result.detail,
+        createWorkflowProblemDetails(result.snapshot),
+      );
+    case "invariant-failed":
+      return problem(
+        409,
+        "Workflow invariant failed",
+        "Approval workflow preconditions are not satisfied.",
+        {
+          failedInvariants: result.failed.map((invariant) => ({
+            name: invariant.name,
+            scope: invariant.scope,
+            detail: invariant.detail ?? "",
+          })),
+        },
+      );
+    case "workflow-case-not-found":
+      return problem(
+        404,
+        "Workflow case not found",
+        `Workflow case ${result.id} does not exist.`,
+      );
+    case "workflow-resource-not-found":
+      return problem(
+        404,
+        "Workflow resource not found",
+        `${result.resource} ${result.id} referenced by the workflow case does not exist.`,
+      );
+    default:
+      return assertNever(result, "workflow command result");
+  }
+}
+
+function createWorkflowProblemDetails(
+  snapshot: ApprovalWorkflowSnapshot,
+): JsonObject {
+  return {
+    workflowCaseId: snapshot.caseState.id,
+    workflowStatus: snapshot.caseState.status,
+  };
 }
 
 async function postTransition(
@@ -275,6 +466,12 @@ function createApiRootResource(): HalResource {
       <link rel="self" href="/" />
       <link rel="order:example" href="/orders/ord_123" />
       <link rel="describes" href="/workflows/order-approval" />
+      <link
+        rel="workflow:case"
+        href="/workflows/order-approval/cases/ord_123"
+        method="GET"
+        targetState="running"
+      />
     </resource>,
   );
 }

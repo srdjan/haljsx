@@ -1,8 +1,11 @@
 {
   "tasks": {
-    "dev": "deno run --allow-net --allow-env deno/main.ts",
-    "check": "deno check deno/main.ts deno/server_test.ts",
-    "test": "deno test deno/server_test.ts"
+    "dev": "deno run --allow-net --allow-env examples/order-approval/main.ts",
+    "check": "deno check src/hal/hal-jsx.ts src/hal/hal-jsx.test.tsx examples/showcase.tsx examples/order-approval/render.tsx examples/order-approval/machine.test.ts examples/order-approval/cli.tsx examples/order-approval/main.ts examples/order-approval/server.tsx examples/order-approval/server.test.ts",
+    "test": "deno test src/hal/hal-jsx.test.tsx examples/order-approval/machine.test.ts examples/order-approval/server.test.ts",
+    "showcase": "deno run examples/showcase.tsx",
+    "workflow": "deno run examples/order-approval/cli.tsx",
+    "verify": "deno task check && deno task test && deno task showcase > /dev/null && deno task workflow > /dev/null"
   },
   "compilerOptions": {
     "exactOptionalPropertyTypes": true,

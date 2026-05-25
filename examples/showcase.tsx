@@ -1,4 +1,5 @@
-import { hal, renderHal } from "./hal-jsx.ts";
+import { hal, renderHal } from "../src/hal/hal-jsx.ts";
+void hal;
 
 const order = renderHal(
   <resource id="ord_123" status="paid" total={48.5} currency="USD">
